@@ -39,3 +39,7 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+
+.python-version
+pyproject.toml
+uv.lock
