@@ -6,10 +6,15 @@ import itertools
 import json
 import os
 import re
+import shutil
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+from .barrel_metadata import BarrelMetadata, DEFAULT_METADATA_FILENAME
+from .barrel_storage import BarrelStorage
+from .barrel_validator import BarrelValidationError
 
 
 def _is_int(value: Any) -> bool:
@@ -21,10 +26,10 @@ class BarrelGenerator:
 
     def __init__(
         self,
-        source_index_path,
-        output_directory,
-        barrel_capacity,
-    ):
+        source_index_path: str | os.PathLike[str],
+        output_directory: str | os.PathLike[str],
+        barrel_capacity: int,
+    ) -> None:
         self.source_index_path = Path(source_index_path)
         self.output_directory = Path(output_directory)
 
@@ -34,84 +39,7 @@ class BarrelGenerator:
             raise ValueError("barrel_capacity must be a positive integer")
         self.barrel_capacity = barrel_capacity
 
-    def _validate_record(self, record: Any, line_number: int) -> int:
-        where = f"{self.source_index_path}:{line_number}"
-
-        if not isinstance(record, dict):
-            raise ValueError(f"{where}: record must be a JSON object")
-
-        required_fields = {"term_id", "df", "postings"}
-        missing_fields = required_fields - set(record)
-        if missing_fields:
-            raise ValueError(
-                f"{where}: missing required fields {sorted(missing_fields)}"
-            )
-        extra_fields = set(record) - required_fields
-        if extra_fields:
-            raise ValueError(f"{where}: unexpected fields {sorted(extra_fields)}")
-
-        term_id = record["term_id"]
-        if not _is_int(term_id) or term_id <= 0:
-            raise ValueError(f"{where}: term_id must be a positive integer")
-
-        df = record["df"]
-        if not _is_int(df) or df <= 0:
-            raise ValueError(f"{where}: df must be a positive integer")
-
-        postings = record["postings"]
-        if not isinstance(postings, list):
-            raise ValueError(f"{where}: postings must be a list")
-        if df != len(postings):
-            raise ValueError(
-                f"{where}: df {df} does not match {len(postings)} postings"
-            )
-
-        previous_doc_id = 0
-        for posting in postings:
-            if not isinstance(posting, dict):
-                raise ValueError(f"{where}: each posting must be a JSON object")
-
-            posting_fields = {"doc_id", "title_tf", "body_tf", "tag_tf"}
-            missing_fields = posting_fields - set(posting)
-            if missing_fields:
-                raise ValueError(
-                    f"{where}: posting missing required fields "
-                    f"{sorted(missing_fields)}"
-                )
-            extra_fields = set(posting) - posting_fields
-            if extra_fields:
-                raise ValueError(
-                    f"{where}: posting has unexpected fields "
-                    f"{sorted(extra_fields)}"
-                )
-
-            doc_id = posting["doc_id"]
-            if not _is_int(doc_id) or doc_id <= 0:
-                raise ValueError(
-                    f"{where}: posting doc_id must be a positive integer"
-                )
-            if doc_id <= previous_doc_id:
-                raise ValueError(
-                    f"{where}: posting doc_ids must be strictly increasing"
-                )
-            previous_doc_id = doc_id
-
-            frequencies = (
-                posting["title_tf"],
-                posting["body_tf"],
-                posting["tag_tf"],
-            )
-            if any(not _is_int(frequency) or frequency < 0
-                   for frequency in frequencies):
-                raise ValueError(
-                    f"{where}: posting TF values must be non-negative integers"
-                )
-            if sum(frequencies) == 0:
-                raise ValueError(f"{where}: posting must have a non-zero TF")
-
-        return term_id
-
-    def _iter_records(self) -> Iterator[tuple[int, str]]:
+    def _iter_records(self) -> Iterator[tuple[int, int, dict[str, Any]]]:
         if not self.source_index_path.is_file():
             raise FileNotFoundError(
                 f"Inverted Index file not found: {self.source_index_path}"
@@ -130,98 +58,163 @@ class BarrelGenerator:
                         f"invalid JSON ({exc})"
                     ) from exc
 
-                term_id = self._validate_record(record, line_number)
+                where = f"{self.source_index_path}:{line_number}"
+                if not isinstance(record, dict):
+                    raise ValueError(f"{where}: record must be a JSON object")
+                if "term_id" not in record:
+                    raise ValueError(f"{where}: missing required field 'term_id'")
+
+                term_id = record["term_id"]
+                if not _is_int(term_id) or term_id <= 0:
+                    raise ValueError(
+                        f"{where}: term_id must be a positive integer"
+                    )
                 if term_id == previous_term_id:
                     raise ValueError(
-                        f"{self.source_index_path}:{line_number}: "
-                        f"duplicate term_id {term_id}"
+                        f"{where}: duplicate term_id {term_id}"
                     )
                 if term_id < previous_term_id:
                     raise ValueError(
-                        f"{self.source_index_path}:{line_number}: "
-                        f"out-of-order term_id {term_id}; "
+                        f"{where}: out-of-order term_id {term_id}; "
                         f"previous term_id was {previous_term_id}"
                     )
                 previous_term_id = term_id
 
-                yield term_id, line.rstrip("\r\n")
+                yield term_id, line_number, record
 
-    def generate(self):
-        """Generate sparse JSONL barrels and return their final paths."""
-        staged_files: dict[int, Path] = {}
-        promoted_files: list[tuple[Path, Path | None]] = []
-        output_paths: list[Path] = []
-
+    def generate(self) -> list[Path]:
+        """Generate sparse barrels and metadata; return final barrel paths."""
         self.output_directory.mkdir(parents=True, exist_ok=True)
-
-        try:
-            with tempfile.TemporaryDirectory(
+        output_paths: list[Path] = []
+        staging_root = Path(
+            tempfile.mkdtemp(
                 prefix=".barrel-stage-",
                 dir=str(self.output_directory),
-            ) as staging_directory:
-                staging_root = Path(staging_directory)
+            )
+        )
+        preserve_staging = False
 
-                keyed_records = (
-                    ((term_id - 1) // self.barrel_capacity, term_id, record)
-                    for term_id, record in self._iter_records()
-                )
+        try:
+            storage = BarrelStorage(staging_root)
+            metadata = BarrelMetadata(self.barrel_capacity)
+            staged_barrels: list[tuple[int, Path, str]] = []
 
-                for barrel_id, group in itertools.groupby(
-                    keyed_records,
-                    key=lambda item: item[0],
-                ):
-                    staged_path = staging_root / (
-                        f"barrel_{barrel_id:05d}.jsonl"
-                    )
-                    with staged_path.open(
-                        "w",
-                        encoding="utf-8",
-                        newline="\n",
-                    ) as handle:
-                        for _, _, record_line in group:
-                            handle.write(record_line)
-                            handle.write("\n")
-                        handle.flush()
-                        os.fsync(handle.fileno())
-                    staged_files[barrel_id] = staged_path
+            keyed_records = (
+                ((term_id - 1) // self.barrel_capacity, line_number, record)
+                for term_id, line_number, record in self._iter_records()
+            )
 
-                backup_root = staging_root / "backups"
-                backup_root.mkdir()
+            for barrel_id, group in itertools.groupby(
+                keyed_records,
+                key=lambda item: item[0],
+            ):
+                current_line_number: list[int | None] = [None]
 
-                backed_up_files: list[tuple[Path, Path]] = []
-                promoted_files = []
+                def iter_group_records() -> Iterator[dict[str, Any]]:
+                    for _, line_number, record in group:
+                        current_line_number[0] = line_number
+                        yield record
 
                 try:
-                    existing_barrels = [
-                        path
-                        for path in self.output_directory.iterdir()
-                        if path.is_file()
-                        and self._BARREL_FILENAME.match(path.name)
-                    ]
+                    result = storage.write_barrel(
+                        barrel_id,
+                        iter_group_records(),
+                    )
+                except BarrelValidationError as exc:
+                    line_number = current_line_number[0]
+                    location = (
+                        f"{self.source_index_path}:{line_number}"
+                        if line_number is not None
+                        else str(self.source_index_path)
+                    )
+                    raise ValueError(
+                        f"{location}: invalid source record ({exc})"
+                    ) from exc
 
-                    for existing_path in existing_barrels:
-                        backup_path = backup_root / existing_path.name
-                        os.replace(existing_path, backup_path)
-                        backed_up_files.append((existing_path, backup_path))
+                start_term_id = barrel_id * self.barrel_capacity + 1
+                end_term_id = (barrel_id + 1) * self.barrel_capacity
+                metadata.add_barrel(
+                    result.barrel_id,
+                    start_term_id,
+                    end_term_id,
+                    result.term_count,
+                    result.file,
+                )
+                staged_barrels.append(
+                    (result.barrel_id, result.path, result.file)
+                )
 
-                    for barrel_id in sorted(staged_files):
-                        staged_path = staged_files[barrel_id]
-                        final_path = self.output_directory / (
-                            f"barrel_{barrel_id:05d}.jsonl"
-                        )
-                        os.replace(staged_path, final_path)
-                        promoted_files.append(final_path)
-                        output_paths.append(final_path)
-                except BaseException:
-                    for promoted_path in reversed(promoted_files):
+            staged_metadata_path = staging_root / DEFAULT_METADATA_FILENAME
+            metadata.save(staged_metadata_path)
+
+            backup_root = staging_root / "backups"
+            backup_root.mkdir()
+            backed_up_files: list[tuple[Path, Path]] = []
+            promoted_files: list[Path] = []
+            existing_files = sorted(
+                (
+                    path
+                    for path in self.output_directory.iterdir()
+                    if path.is_file()
+                    and (
+                        self._BARREL_FILENAME.match(path.name)
+                        or path.name == DEFAULT_METADATA_FILENAME
+                    )
+                ),
+                key=lambda path: path.name,
+            )
+
+            try:
+                for existing_path in existing_files:
+                    backup_path = backup_root / existing_path.name
+                    backed_up_files.append((existing_path, backup_path))
+                    os.replace(existing_path, backup_path)
+
+                for _, staged_path, filename in sorted(
+                    staged_barrels,
+                    key=lambda barrel: barrel[0],
+                ):
+                    final_path = self.output_directory / filename
+                    promoted_files.append(final_path)
+                    os.replace(staged_path, final_path)
+                    output_paths.append(final_path)
+
+                final_metadata_path = (
+                    self.output_directory / DEFAULT_METADATA_FILENAME
+                )
+                promoted_files.append(final_metadata_path)
+                os.replace(staged_metadata_path, final_metadata_path)
+            except BaseException as promotion_error:
+                rollback_errors: list[BaseException] = []
+                for promoted_path in reversed(promoted_files):
+                    try:
                         if promoted_path.exists():
                             promoted_path.unlink()
-                    for final_path, backup_path in reversed(backed_up_files):
+                    except BaseException as exc:
+                        rollback_errors.append(exc)
+                for final_path, backup_path in reversed(backed_up_files):
+                    try:
                         if backup_path.exists():
                             os.replace(backup_path, final_path)
-                    raise
+                    except BaseException as exc:
+                        rollback_errors.append(exc)
 
-        except BaseException:
-            raise
+                if rollback_errors:
+                    details = "; ".join(
+                        f"{type(error).__name__}: {error}"
+                        for error in rollback_errors
+                    )
+                    preserve_staging = True
+                    diagnostic = (
+                        f"rollback encountered errors: {details}; "
+                        f"backups preserved at {staging_root}"
+                    )
+                    if hasattr(promotion_error, "add_note"):
+                        promotion_error.add_note(diagnostic)
+                    raise promotion_error from RuntimeError(diagnostic)
+                raise
+        finally:
+            if not preserve_staging:
+                shutil.rmtree(staging_root)
 
         return output_paths

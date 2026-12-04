@@ -28,6 +28,7 @@ indexes/inverted/*
 !indexes/forward/.gitkeep
 !indexes/inverted/.gitkeep
 !indexes/barrels/.gitkeep
+indexes/barrels/*
 
 # Temporary index-build output
 /.inverted-index-stage-*/

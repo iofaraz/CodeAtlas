@@ -118,6 +118,14 @@ class BarrelMetadata:
                 f"term-ID range bounds must be integers, got "
                 f"{start_term_id!r}-{end_term_id!r}"
             )
+        expected_start = barrel_id * self.barrel_capacity + 1
+        expected_end = (barrel_id + 1) * self.barrel_capacity
+        if start_term_id != expected_start or end_term_id != expected_end:
+            raise InvalidBarrelEntryError(
+                f"barrel {barrel_id} must have assigned range "
+                f"{expected_start}-{expected_end}, got "
+                f"{start_term_id}-{end_term_id}"
+            )
         if start_term_id < 1:
             raise InvalidBarrelEntryError(
                 f"start_term_id must be >= 1, got {start_term_id}"
@@ -229,6 +237,13 @@ class BarrelMetadata:
             )
         if not isinstance(data["barrels"], list):
             raise MetadataValidationError("'barrels' must be a list")
+
+        for field in ("total_terms", "barrel_count"):
+            value = data[field]
+            if not _is_int(value) or value < 0:
+                raise MetadataValidationError(
+                    f"{field} must be a non-negative integer, got {value!r}"
+                )
 
         metadata = cls(data["barrel_capacity"])
         required_entry = ("barrel_id", "start_term_id", "end_term_id", "term_count", "file")

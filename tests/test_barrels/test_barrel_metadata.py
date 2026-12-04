@@ -75,7 +75,7 @@ def test_duplicate_barrel_id_rejected():
     meta = BarrelMetadata(1000)
     meta.add_barrel(0, 1, 1000, 10, "barrel_00000.jsonl")
     with pytest.raises(DuplicateBarrelError):
-        meta.add_barrel(0, 1001, 2000, 10, "barrel_00001.jsonl")
+        meta.add_barrel(0, 1, 1000, 10, "barrel_00001.jsonl")
 
 
 # 5. Invalid barrel capacity
@@ -95,6 +95,8 @@ def test_invalid_barrel_capacity(capacity):
         (1, 1001),      # span exceeds capacity
         ("a", 10),
         (1, 10.5),
+        (True, 10),
+        (1, True),
         (None, 10),
     ],
 )
@@ -104,14 +106,45 @@ def test_invalid_term_id_ranges(start, end):
         meta.add_barrel(0, start, end, 1, "barrel_00000.jsonl")
 
 
-# 7. Overlapping ranges
-def test_overlapping_ranges_rejected():
-    meta = BarrelMetadata(1000)
-    meta.add_barrel(0, 1, 1000, 10, "barrel_00000.jsonl")
-    with pytest.raises(OverlappingRangeError):
-        meta.add_barrel(1, 1000, 1999, 10, "barrel_00001.jsonl")
-    with pytest.raises(OverlappingRangeError):
-        meta.add_barrel(2, 500, 700, 10, "barrel_00002.jsonl")
+@pytest.mark.parametrize(
+    "barrel_id,start,end",
+    [
+        (1, 10, 20),
+        (1, 11, 19),
+    ],
+)
+def test_incorrect_assigned_ranges_rejected(barrel_id, start, end):
+    meta = BarrelMetadata(10)
+    with pytest.raises(InvalidBarrelEntryError, match="assigned range"):
+        meta.add_barrel(barrel_id, start, end, 1, "barrel_00001.jsonl")
+
+
+def test_overlapping_range_rejected_by_assigned_range_validation():
+    meta = BarrelMetadata(10)
+    meta.add_barrel(0, 1, 10, 1, "barrel_00000.jsonl")
+
+    with pytest.raises(InvalidBarrelEntryError, match="assigned range"):
+        meta.add_barrel(1, 10, 19, 1, "barrel_00001.jsonl")
+
+
+def test_correct_assigned_ranges():
+    meta = BarrelMetadata(10)
+    meta.add_barrel(0, 1, 10, 1, "barrel_00000.jsonl")
+    meta.add_barrel(1, 11, 20, 2, "barrel_00001.jsonl")
+    meta.add_barrel(9, 91, 100, 1, "barrel_00009.jsonl")
+
+    assert [
+        (entry["barrel_id"], entry["start_term_id"], entry["end_term_id"])
+        for entry in meta.to_dict()["barrels"]
+    ] == [(0, 1, 10), (1, 11, 20), (9, 91, 100)]
+    assert meta.validate() is True
+
+
+@pytest.mark.parametrize("barrel_id", [-1, True, 1.5, "1"])
+def test_invalid_barrel_id(barrel_id):
+    meta = BarrelMetadata(10)
+    with pytest.raises(InvalidBarrelEntryError):
+        meta.add_barrel(barrel_id, 1, 10, 1, "barrel_00000.jsonl")
 
 
 # 8. Incorrect total term count
@@ -130,8 +163,37 @@ def test_incorrect_barrel_count_rejected_on_load():
         BarrelMetadata.from_dict(data)
 
 
+def make_single_barrel_dict():
+    meta = BarrelMetadata(10)
+    meta.add_barrel(0, 1, 10, 1, "barrel_00000.jsonl")
+    return meta.to_dict()
+
+
+def test_boolean_total_terms_rejected_on_load():
+    data = make_single_barrel_dict()
+    data["total_terms"] = True
+    with pytest.raises(MetadataValidationError, match="total_terms"):
+        BarrelMetadata.from_dict(data)
+
+
+def test_boolean_barrel_count_rejected_on_load():
+    data = make_single_barrel_dict()
+    data["barrel_count"] = True
+    with pytest.raises(MetadataValidationError, match="barrel_count"):
+        BarrelMetadata.from_dict(data)
+
+
+@pytest.mark.parametrize("field", ["total_terms", "barrel_count"])
+@pytest.mark.parametrize("value", [-1, 1.0, "1"])
+def test_invalid_declared_counts_rejected_on_load(field, value):
+    data = make_single_barrel_dict()
+    data[field] = value
+    with pytest.raises(MetadataValidationError, match=field):
+        BarrelMetadata.from_dict(data)
+
+
 # 10. Empty barrel rejection
-@pytest.mark.parametrize("count", [0, -1])
+@pytest.mark.parametrize("count", [0, -1, True])
 def test_empty_barrel_rejected(count):
     meta = BarrelMetadata(1000)
     with pytest.raises(InvalidBarrelEntryError):
@@ -203,16 +265,33 @@ def test_sparse_term_id_ranges(tmp_path):
     meta = BarrelMetadata(1000)
     # Assigned interval 1001-2000, but only 2 terms actually present.
     meta.add_barrel(1, 1001, 2000, 2, "barrel_00001.jsonl")
-    # Gap: barrel 0 (1-1000) was entirely empty and is not listed.
+    # Gaps: barrels 0 and 2 are empty and are not listed.
+    meta.add_barrel(3, 3001, 4000, 3, "barrel_00003.jsonl")
     data = meta.to_dict()
-    assert data["barrels"][0]["start_term_id"] == 1001
-    assert data["barrels"][0]["end_term_id"] == 2000
-    assert data["barrels"][0]["term_count"] == 2
-    assert meta.total_terms == 2
+    assert [entry["barrel_id"] for entry in data["barrels"]] == [1, 3]
+    assert (
+        data["barrels"][0]["start_term_id"],
+        data["barrels"][0]["end_term_id"],
+    ) == (1001, 2000)
+    assert (
+        data["barrels"][1]["start_term_id"],
+        data["barrels"][1]["end_term_id"],
+    ) == (3001, 4000)
+    assert meta.total_terms == 5
 
     path = tmp_path / "sparse.json"
     meta.save(path)
     assert BarrelMetadata.load(path) == meta
+
+
+def test_empty_metadata_is_valid():
+    meta = BarrelMetadata(10)
+
+    assert meta.validate() is True
+    assert meta.total_terms == 0
+    assert meta.barrel_count == 0
+    assert meta.to_dict()["barrels"] == []
+    assert BarrelMetadata.from_dict(meta.to_dict()) == meta
 
 
 # Extra: header/schema checks on load

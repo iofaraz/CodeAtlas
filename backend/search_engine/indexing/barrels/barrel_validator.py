@@ -60,7 +60,7 @@ class BarrelValidator:
     TF_FIELDS = ("title_tf", "body_tf", "tag_tf")
 
     MIN_TERM_ID = 1  # Lexicon term IDs are positive integers.
-    MIN_DOC_ID = 0   # Doc IDs must be non-negative integers.
+    MIN_DOC_ID = 1   # Phase 3 document IDs are positive integers.
 
     # ------------------------------------------------------------------ #
     # Single record
@@ -167,10 +167,11 @@ class BarrelValidator:
         doc_id = posting["doc_id"]
         if not _is_int(doc_id) or doc_id < self.MIN_DOC_ID:
             raise BarrelValidationError(
-                "%s: doc_id must be an integer >= %d, got %r"
+                "%s: doc_id must be a positive integer (>= %d), got %r"
                 % (label, self.MIN_DOC_ID, doc_id)
             )
 
+        has_nonzero_tf = False
         for field in self.TF_FIELDS:
             value = posting[field]
             if not _is_int(value) or value < 0:
@@ -178,6 +179,12 @@ class BarrelValidator:
                     "%s: %s must be a non-negative integer, got %r"
                     % (label, field, value)
                 )
+            has_nonzero_tf = has_nonzero_tf or value > 0
+
+        if not has_nonzero_tf:
+            raise BarrelValidationError(
+                "%s: at least one TF value must be non-zero" % label
+            )
 
     # ------------------------------------------------------------------ #
     # Record stream

@@ -27,9 +27,18 @@ def test_valid_record_passes(validator):
     validator.validate_record(make_record())
 
 
-def test_zero_tf_values_allowed(validator):
-    rec = make_record()
+def test_all_zero_tf_posting_rejected(validator):
+    rec = make_record(doc_ids=(10,))
     rec["postings"][0].update(title_tf=0, body_tf=0, tag_tf=0)
+    with pytest.raises(BarrelValidationError, match="at least one TF value"):
+        validator.validate_record(rec)
+
+
+@pytest.mark.parametrize("field", ["title_tf", "body_tf", "tag_tf"])
+def test_each_tf_field_can_independently_be_nonzero(validator, field):
+    rec = make_record(doc_ids=(10,))
+    rec["postings"][0].update(title_tf=0, body_tf=0, tag_tf=0)
+    rec["postings"][0][field] = 1
     validator.validate_record(rec)
 
 
@@ -99,7 +108,7 @@ def test_bad_term_id(validator, bad):
         validator.validate_record(rec)
 
 
-@pytest.mark.parametrize("bad", [-1, 1.5, "1", True, None])
+@pytest.mark.parametrize("bad", [0, -1, 1.5, "1", True, None])
 def test_bad_doc_id(validator, bad):
     rec = make_record()
     rec["postings"][0]["doc_id"] = bad

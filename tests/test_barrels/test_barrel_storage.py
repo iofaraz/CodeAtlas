@@ -54,7 +54,11 @@ def test_load_valid_barrel(storage):
 
 # 3. Round trip equality (including generators)
 def test_round_trip_equality(storage):
-    records = [make_record(1, (1,)), make_record(7, (3, 4, 99)), make_record(8, (0, 2))]
+    records = [
+        make_record(1, (1,)),
+        make_record(7, (3, 4, 99)),
+        make_record(8, (1, 2)),
+    ]
     storage.write_barrel(2, (r for r in records))
     assert storage.load_barrel(storage.get_barrel_path(2)) == records
 
