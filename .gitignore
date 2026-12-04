@@ -47,7 +47,6 @@ dist/
 .DS_Store
 Thumbs.db
 
-pyproject.toml
 .python-version
+pyproject.toml
 uv.lock
-
