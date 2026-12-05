@@ -13,6 +13,10 @@ from search_engine.indexing.barrels.barrel_storage import (
     BarrelValidationError,
     BarrelWriteError,
 )
+from search_engine.indexing.barrels.barrel_metadata import (
+    BarrelMetadata,
+    MetadataValidationError,
+)
 
 
 def make_record(term_id, doc_ids=(10, 25, 31)):
@@ -286,6 +290,99 @@ def test_iter_barrel_is_lazy_and_validate_summary(storage):
     summary = storage.validate_barrel(path)
     assert (summary.term_count, summary.posting_count) == (2, 4)
     assert (summary.first_term_id, summary.last_term_id) == (1, 2)
+
+
+def make_selective_metadata(entries, capacity=10):
+    metadata = BarrelMetadata(capacity)
+    for barrel_id, start, end, term_count, filename in entries:
+        metadata.add_barrel(barrel_id, start, end, term_count, filename)
+    return metadata
+
+
+def write_records(path, records):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_lines(path, [json.dumps(record) for record in records])
+
+
+def test_load_barrels_for_terms_deduplicates_and_uses_metadata_filenames(storage):
+    metadata = make_selective_metadata(
+        [
+            (0, 1, 10, 2, "custom/first.jsonl"),
+            (1, 11, 20, 1, "custom/second.jsonl"),
+        ]
+    )
+    first_records = [make_record(2), make_record(8)]
+    second_records = [make_record(14)]
+    write_records(storage.output_directory / "custom" / "first.jsonl", first_records)
+    write_records(storage.output_directory / "custom" / "second.jsonl", second_records)
+
+    loaded = storage.load_barrels_for_terms([2, 8, 2], metadata)
+
+    assert loaded == {0: first_records}
+
+
+def test_load_barrels_for_terms_loads_sparse_selected_barrels_only(
+    storage, monkeypatch
+):
+    metadata = make_selective_metadata(
+        [
+            (0, 1, 10, 1, "chosen/zero.jsonl"),
+            (2, 21, 30, 1, "chosen/two.jsonl"),
+            (7, 71, 80, 1, "unrelated/seven.jsonl"),
+        ]
+    )
+    first_records = [make_record(3)]
+    second_records = [make_record(25)]
+    write_records(storage.output_directory / "chosen" / "zero.jsonl", first_records)
+    write_records(storage.output_directory / "chosen" / "two.jsonl", second_records)
+    unrelated_path = storage.output_directory / "unrelated" / "seven.jsonl"
+    write_records(unrelated_path, [make_record(75)])
+
+    calls = []
+    load_barrel = storage.load_barrel
+
+    def track_load(path):
+        calls.append(path)
+        return load_barrel(path)
+
+    monkeypatch.setattr(storage, "load_barrel", track_load)
+    loaded = storage.load_barrels_for_terms([25, 3, 25], metadata)
+
+    assert loaded == {0: first_records, 2: second_records}
+    assert calls == [
+        storage.output_directory / "chosen" / "zero.jsonl",
+        storage.output_directory / "chosen" / "two.jsonl",
+    ]
+    assert unrelated_path not in calls
+
+
+def test_load_barrels_for_empty_terms_does_not_load_files(storage, monkeypatch):
+    metadata = make_selective_metadata([(0, 1, 10, 1, "missing.jsonl")])
+
+    def unexpected_load(_path):
+        raise AssertionError("empty input must not open a barrel")
+
+    monkeypatch.setattr(storage, "load_barrel", unexpected_load)
+    assert storage.load_barrels_for_terms([], metadata) == {}
+
+
+@pytest.mark.parametrize("term_id", [0, -1, 1.5, "1", True, None])
+def test_load_barrels_for_terms_rejects_invalid_term_ids(storage, term_id):
+    metadata = make_selective_metadata([(0, 1, 10, 1, "barrel.jsonl")])
+    with pytest.raises(BarrelValidationError, match="positive integers"):
+        storage.load_barrels_for_terms([term_id], metadata)
+
+
+def test_load_barrels_for_terms_rejects_missing_metadata_entry(storage):
+    metadata = make_selective_metadata([(0, 1, 10, 1, "barrel.jsonl")])
+
+    with pytest.raises(MetadataValidationError, match="barrel_id 2"):
+        storage.load_barrels_for_terms([21], metadata)
+
+
+def test_load_barrels_for_terms_requires_barrel_metadata(storage):
+    with pytest.raises(TypeError, match="BarrelMetadata"):
+        storage.load_barrels_for_terms([1], {})
 
 
 def test_unicode_and_exact_content_preserved(storage):

@@ -108,6 +108,24 @@ class BarrelMetadata:
 
         self._barrels[barrel_id] = (start_term_id, end_term_id, term_count, file)
 
+    def get_barrel_file(self, barrel_id):
+        """Return the registered filename for ``barrel_id``.
+
+        Raises:
+            InvalidBarrelEntryError: if ``barrel_id`` is invalid.
+            MetadataValidationError: if no entry exists for ``barrel_id``.
+        """
+        if not _is_int(barrel_id) or barrel_id < 0:
+            raise InvalidBarrelEntryError(
+                f"barrel_id must be a non-negative integer, got {barrel_id!r}"
+            )
+        try:
+            return self._barrels[barrel_id][3]
+        except KeyError:
+            raise MetadataValidationError(
+                f"no metadata entry for barrel_id {barrel_id}"
+            ) from None
+
     def _validate_entry(self, barrel_id, start_term_id, end_term_id, term_count, file):
         if not _is_int(barrel_id) or barrel_id < 0:
             raise InvalidBarrelEntryError(

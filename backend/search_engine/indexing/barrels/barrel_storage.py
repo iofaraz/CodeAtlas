@@ -24,6 +24,7 @@ import tempfile
 from collections import namedtuple
 from pathlib import Path
 
+from .barrel_metadata import BarrelMetadata, MetadataValidationError
 from .barrel_validator import (
     BarrelError,
     BarrelFileNotFoundError,
@@ -57,7 +58,7 @@ BarrelWriteResult = namedtuple(
 
 
 class BarrelStorage:
-    """Reads and writes individual barrel JSONL files."""
+    """Reads and writes barrel JSONL files."""
 
     def __init__(self, output_directory):
         """
@@ -215,6 +216,52 @@ class BarrelStorage:
         if not records:
             raise BarrelValidationError("barrel file is empty: %s" % barrel_path)
         return records
+
+    def load_barrels_for_terms(self, term_ids, metadata):
+        """Load each barrel containing one or more requested term IDs.
+
+        Args:
+            term_ids: iterable of positive integer term IDs.
+            metadata: loaded ``BarrelMetadata`` describing the barrel files.
+
+        Returns:
+            A dict mapping each selected barrel ID to its loaded term records.
+            Each selected barrel is loaded once, and records are validated by
+            ``load_barrel()``.
+
+        Raises:
+            TypeError: if ``metadata`` is not a ``BarrelMetadata`` instance.
+            BarrelValidationError: if ``term_ids`` is not iterable or contains
+                a non-positive or non-integer value.
+            MetadataValidationError: if metadata has no entry for a selected
+                barrel ID.
+            BarrelFileNotFoundError, BarrelFormatError, BarrelValidationError:
+                if a selected barrel file is missing or invalid.
+        """
+        if not isinstance(metadata, BarrelMetadata):
+            raise TypeError("metadata must be a loaded BarrelMetadata instance")
+
+        try:
+            term_iterator = iter(term_ids)
+        except TypeError as exc:
+            raise BarrelValidationError("term_ids must be an iterable") from exc
+
+        barrel_ids = set()
+        for term_id in term_iterator:
+            if isinstance(term_id, bool) or not isinstance(term_id, int) or term_id <= 0:
+                raise BarrelValidationError(
+                    "term IDs must be positive integers, got %r" % (term_id,)
+                )
+            barrel_ids.add((term_id - 1) // metadata.barrel_capacity)
+
+        selected_files = {
+            barrel_id: metadata.get_barrel_file(barrel_id)
+            for barrel_id in sorted(barrel_ids)
+        }
+        return {
+            barrel_id: self.load_barrel(self.output_directory / filename)
+            for barrel_id, filename in selected_files.items()
+        }
 
     def validate_barrel(self, barrel_path):
         """Validate a barrel file by streaming it (nothing retained in memory).

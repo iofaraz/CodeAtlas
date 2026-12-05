@@ -30,12 +30,16 @@ just the first and last term IDs found in its file.
   barrel, and returns a `BarrelWriteResult` with its path, filename, term and
   posting counts, and first and last term IDs. A barrel can be read with
   `load_barrel(path)`, streamed with `iter_barrel(path)`, or checked with
-  `validate_barrel(path)`.
+  `validate_barrel(path)`. `load_barrels_for_terms(term_ids, metadata)` maps
+  term IDs to barrel IDs, resolves filenames through metadata, and returns a
+  mapping from each selected barrel ID to its validated records. It loads each
+  selected barrel once and does not open unrelated barrel files.
 - `backend/search_engine/indexing/barrels/barrel_validator.py` provides
   record and stream validation through `validate_record()`,
   `validate_records()`, and `summarize()`.
 - `backend/search_engine/indexing/barrels/barrel_metadata.py` provides
-  `BarrelMetadata(barrel_capacity)`, `add_barrel()`, `save()`, and `load()`.
+  `BarrelMetadata(barrel_capacity)`, `add_barrel()`, `get_barrel_file()`,
+  `save()`, and `load()`.
   It validates the metadata schema, entries, assigned ranges, duplicate IDs
   and filenames, totals, and barrel count.
 - `backend/search_engine/indexing/barrels/__init__.py` re-exports the barrel
@@ -167,11 +171,10 @@ The CLI returns nonzero for invalid input or generation failures and returns
 
 ## 7. Limitations and Next Phase
 
-Phase 4 completes file-based partitioning, metadata generation, and
-independent barrel loading and validation. It does not implement retrieval
-across barrels, query execution, ranking, or user-facing search. Those
-capabilities belong to a future phase and must not be inferred from barrel
-generation alone.
+Phase 4 completes file-based partitioning, metadata generation, and selective
+barrel loading by term ID. It does not implement retrieval across loaded
+records, query execution, ranking, or user-facing search. Those capabilities
+belong to a future phase and must not be inferred from barrel generation alone.
 
 ## 8. Phase Outcome
 
