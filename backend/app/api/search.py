@@ -1,0 +1,120 @@
+"""Keyword search API route and its application-scoped dependency."""
+
+import os
+from pathlib import Path
+from threading import Lock
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
+
+from backend.search_engine.indexing.barrels import (
+    DEFAULT_METADATA_FILENAME,
+    BarrelMetadata,
+    BarrelStorage,
+)
+from backend.search_engine.indexing.lexicon import Lexicon
+from backend.search_engine.query import LexiconLookup, QueryProcessor
+from backend.search_engine.search import (
+    CandidateRetriever,
+    DocumentStore,
+    Ranker,
+    ResultHydrator,
+    SearchService,
+)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_SEARCH_SERVICE_LOCK = Lock()
+router = APIRouter()
+
+
+class SearchResultResponse(BaseModel):
+    """Public JSON shape for an individual search result."""
+
+    doc_id: int
+    score: float
+    title: str
+    body: str
+    tags: list[str]
+
+
+class SearchResponse(BaseModel):
+    """Public JSON envelope for keyword-search responses."""
+
+    query: str
+    total: int
+    results: list[SearchResultResponse]
+
+
+def build_search_service() -> SearchService:
+    """Load configured index data and construct the search dependencies."""
+    configured_root = os.environ.get("CODEATLAS_ROOT")
+    root = Path(configured_root).expanduser() if configured_root else PROJECT_ROOT
+    root = root.resolve()
+
+    documents_path = root / "data" / "processed" / "documents.jsonl"
+    barrels_directory = root / "indexes" / "barrels"
+    lexicon = Lexicon.load(root)
+    barrel_metadata = BarrelMetadata.load(
+        barrels_directory / DEFAULT_METADATA_FILENAME
+    )
+    barrel_storage = BarrelStorage(barrels_directory)
+    document_store = DocumentStore(documents_path)
+
+    return SearchService(
+        query_processor=QueryProcessor(),
+        lexicon_lookup=LexiconLookup(),
+        candidate_retriever=CandidateRetriever(),
+        ranker=Ranker(),
+        result_hydrator=ResultHydrator(),
+        lexicon=lexicon,
+        barrel_storage=barrel_storage,
+        barrel_metadata=barrel_metadata,
+        document_store=document_store,
+        total_documents=document_store.document_count,
+    )
+
+
+def get_search_service(request: Request) -> SearchService:
+    """Return the app's cached SearchService, initializing it on first use."""
+    service = getattr(request.app.state, "search_service", None)
+    if service is not None:
+        return service
+
+    with _SEARCH_SERVICE_LOCK:
+        service = getattr(request.app.state, "search_service", None)
+        if service is None:
+            service = build_search_service()
+            request.app.state.search_service = service
+    return service
+
+
+@router.get("/api/search", response_model=SearchResponse)
+def search(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(10, gt=0),
+    search_service: SearchService = Depends(get_search_service),
+) -> SearchResponse:
+    """Search indexed documents by keyword and return ranked results."""
+    if not q.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="q must contain at least one non-whitespace character",
+        )
+
+    results = search_service.search(q, limit)
+    response_results = [
+        SearchResultResponse(
+            doc_id=result.doc_id,
+            score=result.score,
+            title=result.title,
+            body=result.body,
+            tags=result.tags,
+        )
+        for result in results
+    ]
+    return SearchResponse(
+        query=q,
+        total=len(response_results),
+        results=response_results,
+    )

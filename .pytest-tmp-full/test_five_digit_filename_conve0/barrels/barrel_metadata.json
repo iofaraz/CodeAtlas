@@ -1,0 +1,86 @@
+{
+  "format_version": 1,
+  "partition_strategy": "term_id_range",
+  "barrel_capacity": 1,
+  "total_terms": 11,
+  "barrel_count": 11,
+  "barrels": [
+    {
+      "barrel_id": 0,
+      "start_term_id": 1,
+      "end_term_id": 1,
+      "term_count": 1,
+      "file": "barrel_00000.jsonl"
+    },
+    {
+      "barrel_id": 1,
+      "start_term_id": 2,
+      "end_term_id": 2,
+      "term_count": 1,
+      "file": "barrel_00001.jsonl"
+    },
+    {
+      "barrel_id": 2,
+      "start_term_id": 3,
+      "end_term_id": 3,
+      "term_count": 1,
+      "file": "barrel_00002.jsonl"
+    },
+    {
+      "barrel_id": 3,
+      "start_term_id": 4,
+      "end_term_id": 4,
+      "term_count": 1,
+      "file": "barrel_00003.jsonl"
+    },
+    {
+      "barrel_id": 4,
+      "start_term_id": 5,
+      "end_term_id": 5,
+      "term_count": 1,
+      "file": "barrel_00004.jsonl"
+    },
+    {
+      "barrel_id": 5,
+      "start_term_id": 6,
+      "end_term_id": 6,
+      "term_count": 1,
+      "file": "barrel_00005.jsonl"
+    },
+    {
+      "barrel_id": 6,
+      "start_term_id": 7,
+      "end_term_id": 7,
+      "term_count": 1,
+      "file": "barrel_00006.jsonl"
+    },
+    {
+      "barrel_id": 7,
+      "start_term_id": 8,
+      "end_term_id": 8,
+      "term_count": 1,
+      "file": "barrel_00007.jsonl"
+    },
+    {
+      "barrel_id": 8,
+      "start_term_id": 9,
+      "end_term_id": 9,
+      "term_count": 1,
+      "file": "barrel_00008.jsonl"
+    },
+    {
+      "barrel_id": 9,
+      "start_term_id": 10,
+      "end_term_id": 10,
+      "term_count": 1,
+      "file": "barrel_00009.jsonl"
+    },
+    {
+      "barrel_id": 10,
+      "start_term_id": 11,
+      "end_term_id": 11,
+      "term_count": 1,
+      "file": "barrel_00010.jsonl"
+    }
+  ]
+}

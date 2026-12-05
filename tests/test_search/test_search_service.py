@@ -1,0 +1,244 @@
+"""Tests for Phase 5 keyword-search orchestration."""
+
+from unittest.mock import Mock
+
+import pytest
+
+from backend.search_engine.query import ProcessedQuery, QueryTerm
+from backend.search_engine.search import (
+    CandidateDocument,
+    RankedDocument,
+    SearchResult,
+    SearchService,
+)
+
+
+def make_dependencies():
+    return {
+        "query_processor": Mock(),
+        "lexicon_lookup": Mock(),
+        "candidate_retriever": Mock(),
+        "ranker": Mock(),
+        "result_hydrator": Mock(),
+        "lexicon": object(),
+        "barrel_storage": object(),
+        "barrel_metadata": object(),
+        "document_store": object(),
+    }
+
+
+def make_service(dependencies=None, total_documents=20):
+    dependencies = dependencies or make_dependencies()
+    service = SearchService(
+        **dependencies,
+        total_documents=total_documents,
+    )
+    return service, dependencies
+
+
+def configure_successful_workflow(dependencies, events=None):
+    events = events if events is not None else []
+    processed_query = ProcessedQuery(
+        raw_query="alpha beta",
+        tokens=["alpha", "beta"],
+        unique_tokens=["alpha", "beta"],
+    )
+    query_terms = [QueryTerm("alpha", 1, 2), QueryTerm("beta", 2, 3)]
+    candidates = [CandidateDocument(8, []), CandidateDocument(3, [])]
+    ranked_documents = [RankedDocument(8, 4.5), RankedDocument(3, 2.0)]
+    results = [
+        SearchResult(8, 4.5, "Title 8", "Body 8", ["alpha"]),
+        SearchResult(3, 2.0, "Title 3", "Body 3", ["beta"]),
+    ]
+
+    dependencies["query_processor"].process.side_effect = lambda query: (
+        events.append("process") or processed_query
+    )
+    dependencies["lexicon_lookup"].resolve.side_effect = (
+        lambda processed, lexicon: events.append("resolve") or query_terms
+    )
+    dependencies["candidate_retriever"].retrieve.side_effect = (
+        lambda terms, storage, metadata: events.append("retrieve") or candidates
+    )
+    dependencies["ranker"].rank.side_effect = (
+        lambda found, terms, total, limit: events.append("rank")
+        or ranked_documents
+    )
+    dependencies["result_hydrator"].hydrate.side_effect = (
+        lambda ranked, store: events.append("hydrate") or results
+    )
+
+    return processed_query, query_terms, candidates, ranked_documents, results
+
+
+def test_complete_workflow_preserves_order_and_dependencies():
+    dependencies = make_dependencies()
+    events = []
+    processed, terms, candidates, ranked, expected_results = (
+        configure_successful_workflow(dependencies, events)
+    )
+    service, _ = make_service(dependencies, total_documents=12)
+
+    results = service.search("alpha beta", limit=4)
+
+    assert results == expected_results
+    assert events == ["process", "resolve", "retrieve", "rank", "hydrate"]
+    dependencies["query_processor"].process.assert_called_once_with("alpha beta")
+    dependencies["lexicon_lookup"].resolve.assert_called_once_with(
+        processed, dependencies["lexicon"]
+    )
+    dependencies["candidate_retriever"].retrieve.assert_called_once_with(
+        terms,
+        dependencies["barrel_storage"],
+        dependencies["barrel_metadata"],
+    )
+    dependencies["ranker"].rank.assert_called_once_with(
+        candidates,
+        terms,
+        12,
+        4,
+    )
+    dependencies["result_hydrator"].hydrate.assert_called_once_with(
+        ranked,
+        dependencies["document_store"],
+    )
+
+
+@pytest.mark.parametrize("query", ["", " \t\n "])
+def test_empty_or_whitespace_query_skips_downstream_components(query):
+    dependencies = make_dependencies()
+    dependencies["query_processor"].process.return_value = ProcessedQuery(
+        query, [], []
+    )
+    service, _ = make_service(dependencies)
+
+    assert service.search(query) == []
+
+    dependencies["query_processor"].process.assert_called_once_with(query)
+    dependencies["lexicon_lookup"].resolve.assert_not_called()
+    dependencies["candidate_retriever"].retrieve.assert_not_called()
+    dependencies["ranker"].rank.assert_not_called()
+    dependencies["result_hydrator"].hydrate.assert_not_called()
+
+
+def test_unknown_query_terms_skip_retrieval_and_later_stages():
+    dependencies = make_dependencies()
+    processed_query = ProcessedQuery("unknown", ["unknown"], ["unknown"])
+    dependencies["query_processor"].process.return_value = processed_query
+    dependencies["lexicon_lookup"].resolve.return_value = []
+    service, _ = make_service(dependencies)
+
+    assert service.search("unknown") == []
+
+    dependencies["lexicon_lookup"].resolve.assert_called_once_with(
+        processed_query, dependencies["lexicon"]
+    )
+    dependencies["candidate_retriever"].retrieve.assert_not_called()
+    dependencies["ranker"].rank.assert_not_called()
+    dependencies["result_hydrator"].hydrate.assert_not_called()
+
+
+def test_no_candidates_skips_ranking_and_hydration():
+    dependencies = make_dependencies()
+    dependencies["query_processor"].process.return_value = ProcessedQuery(
+        "alpha", ["alpha"], ["alpha"]
+    )
+    dependencies["lexicon_lookup"].resolve.return_value = [QueryTerm("alpha", 1, 2)]
+    dependencies["candidate_retriever"].retrieve.return_value = []
+    service, _ = make_service(dependencies)
+
+    assert service.search("alpha") == []
+
+    dependencies["ranker"].rank.assert_not_called()
+    dependencies["result_hydrator"].hydrate.assert_not_called()
+
+
+def test_empty_ranked_results_skip_hydration():
+    dependencies = make_dependencies()
+    configure_successful_workflow(dependencies)
+    dependencies["ranker"].rank.side_effect = None
+    dependencies["ranker"].rank.return_value = []
+    service, _ = make_service(dependencies)
+
+    assert service.search("alpha beta") == []
+    dependencies["result_hydrator"].hydrate.assert_not_called()
+
+
+def test_ranker_receives_requested_limit():
+    dependencies = make_dependencies()
+    processed, terms, candidates, _, _ = configure_successful_workflow(dependencies)
+    service, _ = make_service(dependencies, total_documents=6)
+
+    service.search("alpha beta", limit=2)
+
+    dependencies["ranker"].rank.assert_called_once_with(
+        candidates,
+        terms,
+        6,
+        2,
+    )
+
+
+@pytest.mark.parametrize("query", [None, 42, ["alpha"]])
+def test_rejects_non_string_queries(query):
+    service, dependencies = make_service()
+
+    with pytest.raises(TypeError, match="query must be a string"):
+        service.search(query)
+
+    dependencies["query_processor"].process.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "limit, error_type",
+    [
+        pytest.param(True, TypeError, id="bool"),
+        pytest.param(1.5, TypeError, id="non-integer"),
+        pytest.param(0, ValueError, id="zero"),
+        pytest.param(-1, ValueError, id="negative"),
+    ],
+)
+def test_rejects_invalid_limits(limit, error_type):
+    service, dependencies = make_service()
+
+    with pytest.raises(error_type, match="limit"):
+        service.search("alpha", limit=limit)
+
+    dependencies["query_processor"].process.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "total_documents, error_type",
+    [
+        pytest.param(True, TypeError, id="bool"),
+        pytest.param(1.5, TypeError, id="non-integer"),
+        pytest.param(0, ValueError, id="zero"),
+        pytest.param(-1, ValueError, id="negative"),
+    ],
+)
+def test_rejects_invalid_total_document_counts(total_documents, error_type):
+    with pytest.raises(error_type, match="total_documents"):
+        make_service(total_documents=total_documents)
+
+
+@pytest.mark.parametrize(
+    "failing_dependency, method",
+    [
+        ("query_processor", "process"),
+        ("lexicon_lookup", "resolve"),
+        ("candidate_retriever", "retrieve"),
+        ("ranker", "rank"),
+        ("result_hydrator", "hydrate"),
+    ],
+)
+def test_propagates_dependency_exceptions(failing_dependency, method):
+    dependencies = make_dependencies()
+    configure_successful_workflow(dependencies)
+    error = RuntimeError(f"{failing_dependency} failed")
+    getattr(dependencies[failing_dependency], method).side_effect = error
+    service, _ = make_service(dependencies)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        service.search("alpha beta")
+
+    assert exc_info.value is error

@@ -1,0 +1,103 @@
+"""TF-IDF ranking for retrieved search candidates."""
+
+import math
+from dataclasses import dataclass
+
+from ..query import QueryTerm
+from .candidate_retriever import CandidateDocument
+
+
+@dataclass
+class RankedDocument:
+    """A candidate document and its relevance score."""
+
+    doc_id: int
+    score: float
+
+
+class Ranker:
+    """Rank candidate documents using weighted term frequency and IDF."""
+
+    def __init__(
+        self,
+        title_weight: float = 3.0,
+        body_weight: float = 1.0,
+        tag_weight: float = 2.0,
+    ) -> None:
+        """Create a ranker with non-negative field weights."""
+        self.title_weight = self._validate_weight("title_weight", title_weight)
+        self.body_weight = self._validate_weight("body_weight", body_weight)
+        self.tag_weight = self._validate_weight("tag_weight", tag_weight)
+
+    @staticmethod
+    def _validate_weight(name: str, weight: float) -> float:
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+            raise TypeError(f"{name} must be a non-negative number")
+        if weight < 0 or (isinstance(weight, float) and not math.isfinite(weight)):
+            raise ValueError(f"{name} must be a finite non-negative number")
+        return float(weight)
+
+    def rank(
+        self,
+        candidates: list[CandidateDocument],
+        query_terms: list[QueryTerm],
+        total_documents: int,
+        limit: int | None = None,
+    ) -> list[RankedDocument]:
+        """Score matching candidates and return them in descending score order."""
+        if isinstance(total_documents, bool) or not isinstance(total_documents, int):
+            raise TypeError("total_documents must be a positive integer")
+        if total_documents <= 0:
+            raise ValueError("total_documents must be a positive integer")
+        if limit is not None:
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                raise TypeError("limit must be None or a positive integer")
+            if limit <= 0:
+                raise ValueError("limit must be None or a positive integer")
+        if not isinstance(candidates, list):
+            raise TypeError("candidates must be a list of CandidateDocument instances")
+        if any(not isinstance(candidate, CandidateDocument) for candidate in candidates):
+            raise TypeError("candidates must contain only CandidateDocument instances")
+        if not isinstance(query_terms, list):
+            raise TypeError("query_terms must be a list of QueryTerm instances")
+
+        document_frequencies: dict[int, int] = {}
+        for query_term in query_terms:
+            if not isinstance(query_term, QueryTerm):
+                raise TypeError("query_terms must contain only QueryTerm instances")
+            frequency = query_term.document_frequency
+            if isinstance(frequency, bool) or not isinstance(frequency, int):
+                raise TypeError("document_frequency must be a positive integer")
+            if frequency <= 0 or frequency > total_documents:
+                raise ValueError(
+                    "document_frequency must be positive and no greater than "
+                    "total_documents"
+                )
+            document_frequencies[query_term.term_id] = frequency
+
+        if not candidates or not query_terms:
+            return []
+
+        ranked_documents = []
+        for candidate in candidates:
+            score = 0.0
+            has_matching_posting = False
+            for match in candidate.matches:
+                frequency = document_frequencies.get(match.term_id)
+                if frequency is None:
+                    continue
+                has_matching_posting = True
+                weighted_tf = (
+                    self.title_weight * match.title_tf
+                    + self.body_weight * match.body_tf
+                    + self.tag_weight * match.tag_tf
+                )
+                idf = math.log((total_documents + 1) / (frequency + 1)) + 1
+                score += weighted_tf * idf
+            if has_matching_posting:
+                ranked_documents.append(RankedDocument(candidate.doc_id, score))
+
+        ranked_documents.sort(key=lambda result: (-result.score, result.doc_id))
+        if limit is not None:
+            return ranked_documents[:limit]
+        return ranked_documents

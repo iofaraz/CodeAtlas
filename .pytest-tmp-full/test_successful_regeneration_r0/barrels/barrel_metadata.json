@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "partition_strategy": "term_id_range",
+  "barrel_capacity": 10,
+  "total_terms": 2,
+  "barrel_count": 1,
+  "barrels": [
+    {
+      "barrel_id": 0,
+      "start_term_id": 1,
+      "end_term_id": 10,
+      "term_count": 2,
+      "file": "barrel_00000.jsonl"
+    }
+  ]
+}

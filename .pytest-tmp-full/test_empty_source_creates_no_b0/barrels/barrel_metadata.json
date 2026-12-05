@@ -1,0 +1,8 @@
+{
+  "format_version": 1,
+  "partition_strategy": "term_id_range",
+  "barrel_capacity": 10,
+  "total_terms": 0,
+  "barrel_count": 0,
+  "barrels": []
+}

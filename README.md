@@ -1,4 +1,3 @@
-
 # CodeAtlas
 
 ### Navigate the World of Technical Knowledge
@@ -49,6 +48,22 @@ Source: https://archive.org/details/stackexchange
 - scripts/ - Utility scripts
 - tests/ - Testing
 - docs/ - Project documentation
+
+## Integration Tests
+
+The search integration tests use the generated dataset and indexes and are
+skipped unless explicitly enabled. With the backend runtime dependencies
+installed, run these commands from the repository root in PowerShell:
+
+```powershell
+$python = "backend\.venv\Scripts\python.exe"
+& $python -m pip install -r requirements-test.txt
+$env:CODEATLAS_RUN_INTEGRATION = "1"
+& $python -m pytest tests/integration/test_search_integration.py -v
+```
+
+Without `CODEATLAS_RUN_INTEGRATION=1`, ordinary test runs skip the integration
+tests without loading the dataset or indexes.
 
 ## Academic Information
 
