@@ -1,10 +1,10 @@
 """Hybrid ranking (Reciprocal Rank Fusion) on top of the Phase 5 search service."""
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Protocol, Sequence
 
 from ..search.models import SearchResult
+from .models import SemanticSearchResult
 from .semantic_retriever import validate_limit
 
 MODES = ("keyword", "semantic", "hybrid")
@@ -40,7 +40,17 @@ def reciprocal_rank_fusion(
             scores[result.doc_id] = scores.get(result.doc_id, 0.0) + 1.0 / (k + len(seen))
             first_seen.setdefault(result.doc_id, result)
     ordered = sorted(scores, key=lambda doc_id: (-scores[doc_id], doc_id))[:limit]
-    return [replace(first_seen[d], score=scores[d], source="hybrid") for d in ordered]
+    return [
+        SemanticSearchResult(
+            doc_id=d,
+            score=scores[d],
+            title=first_seen[d].title,
+            body=first_seen[d].body,
+            tags=first_seen[d].tags,
+            source="hybrid",
+        )
+        for d in ordered
+    ]
 
 
 class HybridSearchService:

@@ -9,6 +9,7 @@ from .document_embeddings import TEXT_PREPARATION, prepare_text
 from .document_store import DocumentStore
 from .embedding_model import EmbeddingModel
 from .embedding_storage import EmbeddingIndex, EmbeddingStorageError
+from .models import SemanticSearchResult
 from .similarity import top_k, unit_vector
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,13 @@ class SemanticRetriever:
         self._doc_ids = index.doc_ids if all_usable else index.doc_ids[usable]
         self._matrix = index.matrix if all_usable else index.matrix[usable]
 
+    def _fetch(self, doc_ids: list[int]) -> dict[int, dict]:
+        """Accept the Phase 5 store (list of documents) or a doc_id mapping."""
+        found = self._documents.get_many(doc_ids)
+        if isinstance(found, dict):
+            return found
+        return {document["doc_id"]: document for document in found}
+
     def search(self, query: str, limit: int = 10) -> list[SearchResult]:
         if not isinstance(query, str):
             raise ValueError("query must be a string")
@@ -62,14 +70,14 @@ class SemanticRetriever:
         while len(results) < limit and checked < self._doc_ids.size:
             ranked = top_k(self._doc_ids, scores, wanted)
             batch = ranked[checked:]
-            found = self._documents.get_many([doc_id for doc_id, _ in batch])
+            found = self._fetch([doc_id for doc_id, _ in batch])
             for doc_id, score in batch:
                 document = found.get(doc_id)
                 if document is None:
                     logger.warning("embedding for unknown doc_id %d skipped", doc_id)
                     continue
                 results.append(
-                    SearchResult(
+                    SemanticSearchResult(
                         doc_id=doc_id,
                         score=score,
                         title=document.get("title", ""),
