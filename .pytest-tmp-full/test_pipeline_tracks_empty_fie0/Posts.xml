@@ -1,1 +1,0 @@
-<posts><row Id="1" PostTypeId="1" Title="" Body="Body one"/><row Id="2" PostTypeId="1" Title="Title two" Body=""/><row Id="3" PostTypeId="1" Title="" Body=""/><row Id="4" PostTypeId="1" Title="Answer-like" Body="Body four"/><row Id="4" PostTypeId="1" Title="Duplicate" Body="Duplicate body"/><row Id="5" PostTypeId="2" Title="Answer" Body="Answer body"/></posts>
