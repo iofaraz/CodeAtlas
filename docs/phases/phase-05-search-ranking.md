@@ -8,8 +8,9 @@ lexicon lookup, selective barrel loading, OR-based candidate retrieval,
 weighted TF-IDF ranking, result hydration, SearchService orchestration, and
 the FastAPI `GET /api/search` endpoint.
 
-This phase is keyword-only. It does not implement semantic or hybrid search,
-autocomplete, pagination, dynamic indexing, or frontend integration.
+The Phase 5 `SearchService` is keyword-only. Later Phase 6 integration adds
+semantic and hybrid modes to `/api/search`; Phase 7 adds autocomplete. This
+phase does not add pagination, dynamic indexing, or frontend integration.
 
 ## 2. Architecture and Responsibilities
 
@@ -136,15 +137,23 @@ and documents are not rebuilt on a request.
 ## 8. FastAPI Endpoint
 
 ```text
-GET /api/search?q=...&limit=10
+GET /api/search?q=...&limit=10&mode=keyword
 ```
 
 - `q` is required. Missing, empty, or whitespace-only queries receive HTTP
   `422`.
 - `limit` is an optional positive integer, defaulting to `10`. Invalid or
   non-positive values receive HTTP `422`.
+- `mode` accepts `keyword`, `semantic`, or `hybrid`; it defaults to
+  `keyword`. An unsupported mode receives HTTP `422`.
 - A valid query with no known terms or no matches receives HTTP `200` with an
   empty `results` array.
+- Keyword results have `doc_id`, `score`, `title`, `body`, and `tags` fields.
+  Semantic and hybrid results also include `source` (`semantic` or `hybrid`).
+  The keyword `source` field is omitted, preserving the Phase 5 response shape.
+- Semantic resource load failures return HTTP `503`. A semantic search
+  `ValueError` is returned as generic HTTP `400`; unexpected service failures
+  produce a generic server error.
 - Internal service failures are not converted into successful empty results;
   they produce a generic server error response without exposing traceback
   details.
@@ -179,9 +188,9 @@ python -m pytest tests/test_search tests/test_ranking tests/test_api tests/integ
 ```
 
 Leave `CODEATLAS_RUN_INTEGRATION` unset for this run; the seven real-data
-integration cases will be collected but skipped. The test-only TestClient
-dependency is pinned in `requirements-test.txt`. With backend runtime
-dependencies installed, install and run those integration tests in PowerShell:
+integration cases will be collected but skipped. Test and API dependencies are
+declared in `requirements-test.txt`. With backend runtime dependencies installed,
+install and run those integration tests in PowerShell:
 
 ```powershell
 $python = "backend\.venv\Scripts\python.exe"
@@ -193,21 +202,33 @@ $env:CODEATLAS_RUN_INTEGRATION = "1"
 With `CODEATLAS_RUN_INTEGRATION` unset, the integration tests are skipped
 without loading the generated data.
 
-Recorded verification results:
+Latest reported verification:
 
-- Full project regression: **628 passed**.
-- Phase 5 tests with integration disabled: **143 passed, 7 skipped**.
-- Opt-in real-data integration tests: **7 passed**.
+- Phase 5 search, ranking, and API tests: **144 passed**.
+- Complete repository suite: **791 passed, 7 skipped**.
+- The three API test modules together: **32 passed**.
+- `git diff --check`: passed.
 
-The integration tests use the generated documents, Lexicon, and barrels. They
-exercise the FastAPI endpoint and check result fields, ordering, limits,
-unknown and empty queries, and consistency with the stored documents. These
-results are correctness checks, not performance measurements.
+The seven skips are opt-in real-data integration tests. Real pretrained-model
+behavior, real-corpus semantic API integration, semantic quality, and
+production performance are not established by these results.
+
+Historical Phase 5 verification results:
+
+- A full project regression at the time reported **628 passed**.
+- A Phase 5 run reported **143 passed, 7 skipped**.
+- An earlier opt-in real-data run reported **7 passed**.
+
+The historical integration run used generated documents, Lexicon, and barrels
+to exercise the keyword FastAPI endpoint and check result fields, ordering,
+limits, unknown and empty queries, and stored-document consistency. These were
+correctness checks, not performance measurements.
 
 ## 10. Limitations and Future Work
 
-- Search is exact keyword matching with OR candidate retrieval; phrase,
-  proximity, semantic, and hybrid retrieval are not implemented.
+- Phase 5 retrieval is exact keyword matching with OR candidate retrieval;
+  phrase and proximity retrieval are not implemented. Semantic and hybrid
+  modes are added by Phase 6 integration and are documented in its report.
 - The ranker uses only title, body, and tag term frequencies with the formula
   above. Document length, query coverage, Stack Exchange score, view count,
   and creation date do not affect ranking.
@@ -215,8 +236,8 @@ results are correctness checks, not performance measurements.
 - `DocumentStore` and the loaded Lexicon are in-memory lookup structures;
   this implementation does not provide incremental index updates.
 - The endpoint has a result limit but no pagination.
-- Semantic search belongs to Phase 6, autocomplete to Phase 7, and frontend
-  integration to Phase 9.
+- Autocomplete belongs to Phase 7. Frontend integration is planned in Phase 9
+  and is not present in the current repository.
 
 The broader roadmap item for popularity or date-based metadata ranking remains
 outside the implemented Phase 5 ranking formula.

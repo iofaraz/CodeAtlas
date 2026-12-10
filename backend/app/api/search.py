@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -36,6 +37,7 @@ class SearchResultResponse(BaseModel):
     title: str
     body: str
     tags: list[str]
+    source: str | None = None
 
 
 class SearchResponse(BaseModel):
@@ -89,20 +91,38 @@ def get_search_service(request: Request) -> SearchService:
     return service
 
 
-@router.get("/api/search", response_model=SearchResponse)
+@router.get("/api/search", response_model=SearchResponse, response_model_exclude_none=True)
 def search(
+    request: Request,
     q: str = Query(..., min_length=1),
     limit: int = Query(10, gt=0),
+    mode: Literal["keyword", "semantic", "hybrid"] = Query("keyword"),
     search_service: SearchService = Depends(get_search_service),
 ) -> SearchResponse:
-    """Search indexed documents by keyword and return ranked results."""
+    """Search indexed documents by keyword, semantic similarity, or both."""
     if not q.strip():
         raise HTTPException(
             status_code=422,
             detail="q must contain at least one non-whitespace character",
         )
 
-    results = search_service.search(q, limit)
+    if mode == "keyword":
+        results = search_service.search(q, limit)
+    else:
+        from backend.app.api.semantic_search import get_semantic_retriever
+        from backend.search_engine.semantic.hybrid_search import HybridSearchService
+
+        retriever = get_semantic_retriever(request, search_service)
+        try:
+            results = HybridSearchService(search_service, retriever).search(q, limit, mode)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail="invalid search request") from error
+        except Exception as error:
+            from backend.search_engine.semantic.hybrid_search import SemanticUnavailableError
+
+            if isinstance(error, SemanticUnavailableError):
+                raise HTTPException(status_code=503, detail="semantic search is not available") from error
+            raise
     response_results = [
         SearchResultResponse(
             doc_id=result.doc_id,
@@ -110,6 +130,7 @@ def search(
             title=result.title,
             body=result.body,
             tags=result.tags,
+            source=getattr(result, "source", None),
         )
         for result in results
     ]

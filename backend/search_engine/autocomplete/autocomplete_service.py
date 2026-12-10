@@ -56,10 +56,15 @@ def resolve_default_normalizer() -> Normalizer:
 
         return QueryProcessor().normalize
     except (ImportError, TypeError) as exc:
-        logger.warning(
-            "Shared QueryProcessor unavailable (%s); using fallback prefix normalization.", exc
-        )
-        return DefaultPrefixNormalizer().normalize
+        try:
+            from backend.search_engine.query.query_processor import QueryProcessor
+
+            return QueryProcessor().normalize
+        except (ImportError, TypeError):
+            logger.warning(
+                "Shared QueryProcessor unavailable (%s); using fallback prefix normalization.", exc
+            )
+            return DefaultPrefixNormalizer().normalize
 
 
 class AutocompleteService:

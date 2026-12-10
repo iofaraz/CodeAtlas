@@ -237,13 +237,10 @@ metadata; those remain unimplemented.
 similarity, not only exact keyword matches.
 
 **Tasks:**
-- Evaluate permitted pretrained embeddings.
-- Select a suitable Word2Vec, GloVe or FastText model.
-- Implement embedding-based text representation.
-- Implement similarity calculations.
-- Generate semantic candidate documents.
-- Integrate semantic retrieval with search results.
-- Evaluate results using representative queries.
+- Implement the corpus-fitted LSA embedding path and optional BGE/FastEmbed path.
+- Implement embedding-based text representation and exact similarity retrieval.
+- Integrate semantic retrieval and hybrid RRF ranking with the search API.
+- Evaluate pretrained model behavior and representative-query relevance (not yet verified).
 
 **Deliverables:**
 - Embedding integration.
@@ -252,9 +249,9 @@ similarity, not only exact keyword matches.
 - Evaluation report.
 
 **Completion Criteria:**
-- Conceptually related documents can be retrieved.
-- Semantic search is implemented by the team.
-- No prohibited LLM or transformer embeddings are used.
+- Semantic and hybrid modes are implemented and covered by deterministic tests.
+- Real pretrained-model behavior and representative-query quality are evaluated.
+- Confirm course policy for the optional BGE transformer model before relying on it.
 
 ### Phase 7 — Trie-Based Autocomplete
 
@@ -461,14 +458,20 @@ functionality.
 | Phase 3 — Core Indexing | Complete |
 | Phase 4 — Barrels | Complete |
 | Phase 5 — Search and Ranking | Complete (keyword-search scope) |
-| Phase 6 — Semantic Search | Not Started |
-| Phase 7 — Autocomplete | Not Started |
+| Phase 6 — Semantic Search | Implemented and deterministically tested; real pretrained-model and real-data integration unverified |
+| Phase 7 — Autocomplete | Implemented and deterministically tested; real-Lexicon performance unverified |
 | Phase 8 — Dynamic Content | Not Started |
 | Phase 9 — Frontend | Not Started |
-| Phase 10 — Testing | Not Started |
+| Phase 10 — Testing | In progress; deterministic suite verified, performance and real-model evaluation remain |
 | Phase 11 — Deployment | Not Started |
 
 ## 8. Final Objective
+
+The table above describes current implementation status. Phase 6 and Phase 7
+are wired into the backend, but passing deterministic tests does not establish
+real-model quality or production performance. No frontend, dynamic document
+addition, or deployment is present. The latest reported full suite result is
+791 passed and 7 skipped; the skipped tests are opt-in real-data integrations.
 
 The final objective is to deliver CodeAtlas as a working,
 efficient and documented technical knowledge search engine

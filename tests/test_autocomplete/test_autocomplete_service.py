@@ -16,6 +16,7 @@ from search_engine.autocomplete.trie_storage import (
     load_trie,
     save_trie,
 )
+from search_engine.query.query_processor import QueryProcessor
 
 LEXICON = [
     {"term_id": 1, "term": "binary", "df": 10},
@@ -42,7 +43,7 @@ def test_suggest_ranked(service):
 
 
 def test_default_limit_is_five(tmp_path):
-    rows = [{"term_id": i + 1, "term": "t%02d" % i, "df": i} for i in range(20)]
+    rows = [{"term_id": i + 1, "term": "t%02d" % i, "df": i + 1} for i in range(20)]
     svc = AutocompleteService.from_lexicon(write_lexicon(tmp_path / "l.jsonl", rows),
                                            normalizer=str.lower)
     assert len(svc.suggest("t")) == 5
@@ -119,9 +120,61 @@ def test_suggestions_are_valid_lexicon_terms(service):
 
 # ---------------- Lexicon reader ---------------- #
 def test_lexicon_directory_is_read_in_order(tmp_path):
-    write_lexicon(tmp_path / "b.jsonl", [LEXICON[2]])
+    write_lexicon(tmp_path / "b.jsonl", [LEXICON[1]])
     write_lexicon(tmp_path / "a.jsonl", [LEXICON[0]])
-    assert [t for t, _ in iter_lexicon_terms(tmp_path)] == ["binary", "binary-tree"]
+    assert [t for t, _ in iter_lexicon_terms(tmp_path)] == ["binary", "binary-search"]
+
+
+def test_reader_accepts_phase3_lexicon_output(tmp_path):
+    from backend.search_engine.indexing.lexicon import Lexicon
+
+    lexicon = Lexicon.build([
+        {"title_tokens": ["Zulu", "alpha"], "body_tokens": [], "tag_tokens": []},
+        {"title_tokens": ["alpha"], "body_tokens": [], "tag_tokens": []},
+    ])
+    lexicon.save(tmp_path)
+    assert list(iter_lexicon_terms(tmp_path / "indexes" / "lexicon" / "lexicon.jsonl")) == [
+        ("alpha", 2),
+        ("zulu", 1),
+    ]
+
+
+@pytest.mark.parametrize("rows", [
+    [{"term_id": 1, "term": "alpha", "df": 0}],
+    [{"term_id": 1, "term": "alpha", "df": True}],
+    [{"term_id": 1, "term": "alpha", "df": -1}],
+    [{"term_id": 1, "term": "alpha", "df": 1.0}],
+    [{"term_id": 1, "term": "alpha", "df": "1"}],
+    [{"term_id": True, "term": "alpha", "df": 1}],
+    [{"term_id": -1, "term": "alpha", "df": 1}],
+    [{"term_id": 1.0, "term": "alpha", "df": 1}],
+    [{"term_id": "1", "term": "alpha", "df": 1}],
+    [
+        {"term_id": 1, "term": "alpha", "df": 1},
+        {"term_id": 3, "term": "beta", "df": 1},
+    ],
+    [
+        {"term_id": 1, "term": "beta", "df": 1},
+        {"term_id": 2, "term": "alpha", "df": 1},
+    ],
+])
+def test_lexicon_rejects_records_outside_phase3_contract(tmp_path, rows):
+    path = write_lexicon(tmp_path / "invalid.jsonl", rows)
+    with pytest.raises(LexiconFormatError):
+        list(iter_lexicon_terms(path))
+
+
+def test_shared_normalization_preserves_technical_punctuation_and_prefix_policy():
+    trie = Trie()
+    for term in ("c++", "c#", "node.js", "binary", "binary-tree"):
+        trie.insert(term, 1)
+    service = AutocompleteService(trie, normalizer=QueryProcessor())
+
+    assert service.suggest("C ++") == ["c++"]
+    assert service.suggest("node.") == ["node.js"]
+    assert service.suggest("binar") == ["binary", "binary-tree"]
+    assert service.suggest("binary tree") == []
+    assert service.suggest("   ") == []
 
 
 def test_lexicon_missing(tmp_path):
@@ -198,6 +251,13 @@ def header(count=1, **over):
 def test_load_invalid_files(tmp_path, lines):
     path = tmp_path / "t.jsonl"
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    with pytest.raises(TrieFormatError):
+        load_trie(path)
+
+
+@pytest.mark.parametrize("version", [1.0, True, "1", 99])
+def test_load_rejects_non_integer_or_unsupported_format_version(tmp_path, version):
+    path = _write(tmp_path / "t.jsonl", [header(format_version=version), '["a",1]'])
     with pytest.raises(TrieFormatError):
         load_trie(path)
 

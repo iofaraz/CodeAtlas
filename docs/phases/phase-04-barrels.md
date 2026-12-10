@@ -142,9 +142,11 @@ generation time is an observation from this run, not a performance guarantee.
 
 ## 5. Testing
 
-The latest full-project test result was **474 passed in 14.48s**. Coverage
-includes the barrel generator, metadata, storage, validator, and CLI, as well
-as the existing indexing and preprocessing components.
+At the time of the Phase 4 report, the full-project test result was **474
+passed in 14.48s**. This is a historical result, superseded by the current
+repository-wide verification reported in the README and roadmap. Coverage
+included the barrel generator, metadata, storage, validator, and CLI, as well
+as the then-existing indexing and preprocessing components.
 
 ## 6. CLI Usage
 
@@ -171,10 +173,11 @@ The CLI returns nonzero for invalid input or generation failures and returns
 
 ## 7. Limitations and Next Phase
 
-Phase 4 completes file-based partitioning, metadata generation, and selective
+At the end of Phase 4, file-based partitioning, metadata generation, and selective
 barrel loading by term ID. It does not implement retrieval across loaded
 records, query execution, ranking, or user-facing search. Those capabilities
-belong to a future phase and must not be inferred from barrel generation alone.
+were outside Phase 4 and were added in later phases; this is not a statement
+that current search is absent.
 
 ## 8. Phase Outcome
 
@@ -182,4 +185,5 @@ The Phase 3 Inverted Index can be partitioned into validated, term-ID-range
 barrels with metadata describing each complete assigned range. Streaming
 generation, staging, promotion, rollback behavior, CLI reporting, and the
 full-corpus integrity results are documented above. Retrieval, ranking, and
-search remain future work.
+search were subsequent phases and are now described in the Phase 5 and Phase 6
+reports.

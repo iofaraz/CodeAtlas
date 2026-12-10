@@ -1,278 +1,41 @@
-
 # CodeAtlas — Data Flow Architecture
 
-## 1. Overview
+## 1. Current data flow
 
-This document explains how data moves through CodeAtlas,
-from dataset extraction and preprocessing to indexing,
-search processing, ranking and result presentation.
-
-It also describes the flow for dynamically adding new
-documents to the search engine.
-
-## 2. Initial Dataset Flow
-
-The initial dataset is obtained from Computer Science
-Stack Exchange XML data dumps.
+This document describes the current backend behavior. The source XML is preprocessed into JSONL documents, then used to build file-based indexes and semantic embeddings. The API consumes those generated artifacts; it does not accept new documents for incremental indexing.
 
 ```text
-Stack Exchange XML Files
-          |
-          v
-     XML Parser
-          |
-          v
-   Record Extraction
-          |
-          v
-     HTML Cleaning
-          |
-          v
-   Text Normalization
-          |
-          v
-   Document Creation
-          |
-          v
-  Dataset Validation
-          |
-          v
-  Processed Documents
+Posts.xml → XML extraction → HTML cleanup → shared tokenizer → processed documents
+                                                        ├→ Lexicon / Forward Index / Inverted Index → barrels → keyword retrieval and ranking
+                                                        └→ document embeddings → semantic retrieval
+Lexicon → Trie → autocomplete
+Keyword and semantic retrieval → optional hybrid fusion → FastAPI response
 ```
 
-### Processing Steps
+## 2. Preprocessing and indexes
 
-1. XML Parser reads the source files.
-2. Record Extraction identifies relevant questions.
-3. HTML Cleaning removes markup and extracts readable text.
-4. Text Normalization prepares text for indexing.
-5. Document Creation converts records into structured
-   Document objects.
-6. Dataset Validation checks document IDs, content,
-   metadata and dataset requirements.
-7. Processed Documents are saved for indexing.
+The preprocessing script reads `data/raw/Posts.xml` and writes the processed document JSONL and processing report under `data/processed/`. Phase 3 build scripts construct the Lexicon, Forward Index, and Inverted Index; the barrel builder partitions the inverted data. Actual file names and schemas are documented in [Indexing Data Contract](indexing-data-contract.md).
 
-## 3. Index Construction Flow
+## 3. Search request flow
 
-Processed documents are passed to the indexing system.
+`GET /api/search` validates the query, positive result limit, and mode. Keyword mode normalizes and tokenizes the query, resolves terms using the Lexicon, loads relevant barrels, retrieves OR candidates, ranks them with weighted title/body/tag TF-IDF, and hydrates results from the processed document store. It returns the established keyword result shape.
+
+Semantic mode represents the query using the matching embedding model and searches the semantic index. Hybrid mode combines keyword and semantic results using Reciprocal Rank Fusion. These modes share the `/api/search` route; `/api/semantic-search` is also mounted for semantic and hybrid requests. Semantic resources load lazily and are cached. If they are unavailable, semantic requests fail with a generic unavailable response; keyword mode remains usable.
+
+The backend exposes results directly through FastAPI. A Next.js frontend is planned but is not present in the current repository. Metadata signals such as community score and views are not included in the current ranking.
+
+## 4. Autocomplete flow
 
 ```text
-  Processed Documents
-          |
-          v
-     Tokenization
-          |
-          v
-     Unique Terms
-          |
-          v
-       Lexicon
-          |
-          v
-     Forward Index
-          |
-          v
-    Inverted Index
-          |
-          v
-   Barrel Partitioning
-          |
-          v
-     Saved Index Files
+HTTP prefix → shared QueryProcessor normalization → cached Lexicon-backed Trie → df/alphabetical ranking → JSON suggestions
 ```
 
-### Indexing Steps
+An empty or multi-token normalized prefix returns no suggestions. The API builds and caches the Trie from the Lexicon on first use; it does not currently load the optional persisted Trie file. The deterministic test suite does not establish real-Lexicon latency.
 
-1. Tokenize document text.
-2. Identify unique terms.
-3. Assign term IDs through the Lexicon.
-4. Build the Forward Index.
-5. Generate the Inverted Index from document-term
-   relationships.
-6. Divide the Inverted Index into Barrels.
-7. Save indexing structures in files.
+## 5. Semantic artifacts
 
-## 4. Search Query Flow
+The embedding build script defaults to LSA. BGE/FastEmbed is optional and downloading its model requires an explicit command-line option. Model and semantic-index initialization occurs on the first semantic or hybrid request and is cached. Pretrained-model behavior against real data, retrieval quality, and production performance remain unverified.
 
-When a user submits a search query, the following
-process takes place.
+## 6. Future flows
 
-```text
-      User Query
-          |
-          v
-   Query Normalization
-          |
-          v
-      Tokenization
-          |
-          v
-   Lexicon Lookup
-          |
-          v
-   Barrel Selection
-          |
-          v
-   Document Retrieval
-          |
-          v
-   Ranking Algorithm
-          |
-          v
-    Ranked Results
-          |
-          v
-      FastAPI
-          |
-          v
-    Next.js Frontend
-          |
-          v
-        User
-```
-
-### Search Processing Steps
-
-1. Receive the query from the frontend.
-2. Normalize and tokenize the query.
-3. Look up query terms in the Lexicon.
-4. Identify relevant Barrels.
-5. Retrieve candidate documents.
-6. Calculate relevance scores.
-7. Incorporate appropriate metadata signals.
-8. Sort results by their final ranking scores.
-9. Return results through the FastAPI backend.
-10. Display results in the frontend.
-
-## 5. Semantic Search Flow
-
-Semantic search provides retrieval based on conceptual
-similarity.
-
-```text
-      User Query
-          |
-          v
-  Query Representation
-          |
-          v
-  Embedding Generation
-          |
-          v
- Similarity Calculation
-          |
-          v
- Candidate Documents
-          |
-          v
-  Semantic Ranking
-          |
-          v
-   Search Results
-```
-
-The semantic retrieval implementation will use permitted
-pretrained word embeddings and custom similarity logic.
-
-Semantic results may be combined with keyword retrieval
-during the ranking and integration phase.
-
-## 6. Autocomplete Flow
-
-```text
-      User Input
-          |
-          v
-    Prefix Extraction
-          |
-          v
-       Trie Lookup
-          |
-          v
-   Suggestion Generation
-          |
-          v
-    Top 3–5 Suggestions
-          |
-          v
-     Frontend Display
-```
-
-Autocomplete must meet the instructor's response-time
-requirement of under 100 milliseconds.
-
-## 7. Dynamic Document Addition Flow
-
-New documents can enter the system through JSON files,
-plain-text files or manual user submission.
-
-```text
-     New Document
-           |
-           v
-    Input Validation
-           |
-           v
-   Document Processing
-           |
-           v
-    Unique ID Assignment
-           |
-           v
-    Incremental Indexing
-           |
-           v
-     Index Update
-           |
-           v
-  Document Searchable
-```
-
-### Dynamic Update Considerations
-
-- Existing search operations must continue during updates.
-- Newly added documents must become searchable.
-- Index files must remain consistent.
-- New document indexing must complete within one minute.
-
-The implementation strategy for safe concurrent updates
-will be finalized during Phase 8.
-
-## 8. Data Storage Flow
-
-CodeAtlas uses files for its core indexing structures.
-
-| Data | Storage |
-|---|---|
-| Original XML dataset | Raw data files |
-| Processed documents | Processed data files |
-| Lexicon | Index files |
-| Forward Index | Index files |
-| Inverted Index | Index files |
-| Barrels | Index files |
-| Ordinary application metadata | Separate storage strategy |
-
-Indexing structures will not be stored in a database.
-
-## 9. Final Output
-
-The final system returns ranked technical knowledge
-documents containing relevant information such as:
-
-- Question title
-- Question content or excerpt
-- Tags
-- Community score
-- View count
-- Creation date
-- Original source reference
-
-The frontend presents these results in a searchable
-and user-friendly interface.
-
-## 10. Documentation Status
-
-This document describes the planned data flow.
-
-Actual implementation details will be updated as the
-individual modules are developed and tested.
+Dynamic document addition, concurrent index updates, frontend rendering, and deployment are roadmap items and are not current data paths. No incremental-ingestion guarantee or measured response-time target is claimed.

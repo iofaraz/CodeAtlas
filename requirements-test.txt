@@ -1,0 +1,7 @@
+# Versions from backend/.venv, the project's tested environment.
+fastapi==0.165.0
+httpx==0.29.0
+lxml==6.1.3
+numpy==2.5.5
+pytest==9.2.0
+scipy==1.18.1

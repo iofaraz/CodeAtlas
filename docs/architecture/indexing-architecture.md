@@ -1,317 +1,37 @@
-
 # CodeAtlas — Indexing Architecture
 
-## 1. Introduction
+## Current implementation
 
-The indexing system is responsible for organizing processed
-documents so that search queries can retrieve relevant
-information efficiently.
-
-CodeAtlas will implement four major indexing components:
-
-1. Lexicon
-2. Forward Index
-3. Inverted Index
-4. Barrels
-
-All core indexing structures will be implemented using
-appropriate Data Structures and Algorithms and stored
-in files rather than a database.
-
-## 2. Indexing Pipeline
+CodeAtlas builds file-based Lexicon, Forward Index, Inverted Index, and barrel structures from preprocessed documents. The concrete schemas are defined in [Indexing Data Contract](indexing-data-contract.md); this page summarizes their roles and current relationships.
 
 ```text
-       Processed Documents
-               |
-               v
-          Tokenization
-               |
-               v
-        Term Normalization
-               |
-               v
-            Lexicon
-               |
-               v
-         Forward Index
-               |
-               v
-        Inverted Index
-               |
-               v
-       Barrel Partitioning
-               |
-               v
-          Index Files
+data/processed/documents.jsonl
+        ├→ Lexicon JSONL (term_id, term, df)
+        ├→ Forward Index JSONL (document terms and field frequencies)
+        └→ Inverted Index → term-range barrels and metadata
 ```
 
-## 3. Lexicon
+Build scripts in `scripts/` produce each structure. Search uses the Lexicon to resolve query terms, selects relevant barrels, retrieves candidate documents, ranks them, and hydrates results from the processed document store. The Phase 3 structures store field-specific term frequencies; they do not store token positions.
 
-### Purpose
+## Structure responsibilities
 
-The Lexicon maintains a collection of unique terms found
-in the processed document collection.
+| Structure | Relationship | Current role |
+|---|---|---|
+| Lexicon | Term to term ID and document frequency | Lookup, term enumeration, autocomplete source |
+| Forward Index | Document to terms and field frequencies | Index data and validation |
+| Inverted Index | Term ID to document postings | Keyword candidate retrieval |
+| Barrels | Term-range partitions of inverted postings | Load only partitions required by a query |
 
-Each unique term receives a numerical Term ID.
+Autocomplete loads Lexicon terms into an in-memory Trie. Semantic embeddings are built separately and do not change the Phase 3 index formats.
 
-### Example
+## Search and ranking boundary
 
-Suppose the processed documents contain:
+Keyword candidate retrieval uses OR semantics. The current ranker uses weighted TF-IDF over title, body, and tags and applies a deterministic result ordering. It does not use positions, document length, community score, views, or creation date. Semantic and hybrid retrieval are additional Phase 6 paths documented in [Phase 6](../phases/phase-06-semantic-search.md).
 
-Document 1:
-"Python programming language"
+## Storage and validation
 
-Document 2:
-"Python programming tutorial"
+Generated index files live under `indexes/` and are local build artifacts. JSONL schemas, ordering rules, and validation contracts are recorded in [Indexing Data Contract](indexing-data-contract.md). Phase reports record historical full-corpus measurements; those measurements are not guarantees of current performance or memory use.
 
-The Lexicon could look like:
+## Not implemented
 
-| Term ID | Term |
-|---|---|
-| 1 | python |
-| 2 | programming |
-| 3 | language |
-| 4 | tutorial |
-
-### Responsibilities
-
-- Store unique normalized terms.
-- Assign unique Term IDs.
-- Support efficient term lookup.
-- Avoid duplicate term entries.
-- Persist terms and IDs in files.
-
-### Possible Data Structure
-
-A Python dictionary can provide efficient in-memory
-term-to-ID lookup during index construction.
-
-The persistent representation will be file-based.
-
-## 4. Forward Index
-
-### Purpose
-
-The Forward Index stores the terms associated with
-each document.
-
-It provides a document-to-terms relationship.
-
-### Example
-
-| Document ID | Terms |
-|---|---|
-| 1 | python, programming, language |
-| 2 | python, programming, tutorial |
-
-### Additional Information
-
-The implementation may preserve:
-
-- Term IDs
-- Term frequencies
-- Term positions
-- Document length
-
-Term positions can support proximity and positional
-search features.
-
-### Responsibilities
-
-- Associate documents with their terms.
-- Preserve information needed for retrieval and ranking.
-- Support inverted-index construction.
-- Persist document-term mappings in files.
-
-## 5. Inverted Index
-
-### Purpose
-
-The Inverted Index maps each term to the documents
-containing that term.
-
-It is the primary structure used for keyword retrieval.
-
-### Example
-
-| Term | Document IDs |
-|---|---|
-| python | 1, 2 |
-| programming | 1, 2 |
-| language | 1 |
-| tutorial | 2 |
-
-### Posting Information
-
-A posting may contain:
-
-- Document ID
-- Term frequency
-- Term positions
-
-Example:
-
-```text
-python:
-    Document 1 -> frequency: 1
-    Document 2 -> frequency: 1
-
-programming:
-    Document 1 -> frequency: 1
-    Document 2 -> frequency: 1
-```
-
-### Responsibilities
-
-- Map terms to their matching documents.
-- Support efficient candidate retrieval.
-- Provide posting information for ranking.
-- Persist postings in files.
-
-## 6. Barrels
-
-### Purpose
-
-Barrels divide the Inverted Index into smaller partitions.
-
-Instead of loading the entire index for every query,
-the search engine can identify and access relevant
-partitions.
-
-### Conceptual Example
-
-```text
-          Inverted Index
-                |
-       +--------+--------+
-       |        |        |
-       v        v        v
-    Barrel 1 Barrel 2 Barrel 3
-       |        |        |
-       v        v        v
-    Terms A  Terms B  Terms C
-```
-
-The exact partitioning strategy will be selected
-during implementation.
-
-### Responsibilities
-
-- Partition the inverted index.
-- Store partitions in separate files.
-- Maintain barrel metadata.
-- Identify relevant barrels for a query.
-- Load only the required partitions.
-
-## 7. Relationships Between Structures
-
-| Structure | Relationship |
-|---|---|
-| Lexicon | Term to Term ID |
-| Forward Index | Document to Terms |
-| Inverted Index | Term to Documents |
-| Barrels | Partitioned Inverted Index |
-
-These structures work together to support efficient
-document retrieval.
-
-## 8. Example of Complete Index Construction
-
-Input documents:
-
-```text
-Document 1: Python programming language
-Document 2: Python programming tutorial
-```
-
-### Step 1 — Lexicon
-
-```text
-1 -> python
-2 -> programming
-3 -> language
-4 -> tutorial
-```
-
-### Step 2 — Forward Index
-
-```text
-1 -> [1, 2, 3]
-2 -> [1, 2, 4]
-```
-
-### Step 3 — Inverted Index
-
-```text
-1 -> [1, 2]
-2 -> [1, 2]
-3 -> [1]
-4 -> [2]
-```
-
-### Step 4 — Barrels
-
-The inverted index is divided into partitions
-according to the selected barrel strategy.
-
-## 9. File Storage Strategy
-
-The indexing structures will be stored separately.
-
-Planned directory:
-
-```text
-indexes/
-├── lexicon/
-│   └── lexicon.json
-│
-├── forward/
-│   └── forward_index.json
-│
-├── inverted/
-│   └── inverted_index.json
-│
-└── barrels/
-    ├── barrel_001.json
-    ├── barrel_002.json
-    └── barrel_metadata.json
-```
-
-These are proposed filenames and formats. The final
-serialization format will be chosen after considering
-memory usage, file size and performance.
-
-## 10. Search Integration
-
-When a query is submitted:
-
-1. Normalize the query.
-2. Find Term IDs using the Lexicon.
-3. Identify the relevant Barrels.
-4. Retrieve matching postings.
-5. Collect candidate document IDs.
-6. Calculate relevance scores.
-7. Return ranked documents.
-
-## 11. Future Considerations
-
-During implementation, we will evaluate:
-
-- Efficient index serialization.
-- Posting-list compression.
-- Index partitioning strategy.
-- Memory-efficient barrel loading.
-- Incremental index updates.
-- Concurrent search and index updates.
-
-These optimizations will be introduced only when
-they support the project requirements and can be
-properly tested.
-
-## 12. Documentation Status
-
-This document describes the planned indexing architecture.
-
-Actual data structures, file formats, partitioning
-strategies and performance results will be documented
-after implementation and testing.
+Posting compression, positional search, incremental index updates, concurrent rebuilds, and dynamic document addition are future work. The original project targets for latency and memory have not been verified by the deterministic test suite.

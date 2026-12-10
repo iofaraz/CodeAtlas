@@ -49,7 +49,7 @@ class FastEmbedModel:
             from fastembed import TextEmbedding
         except ImportError as error:
             raise ModelUnavailableError(
-                "fastembed is not installed; run: pip install -r requirements-semantic.txt"
+                "fastembed is not installed; run: pip install -r docs/requirements/requirements-semantic.txt"
             ) from error
         try:
             self._model = TextEmbedding(

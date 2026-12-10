@@ -1,85 +1,155 @@
 # CodeAtlas
 
-### Navigate the World of Technical Knowledge
+CodeAtlas is a university Data Structures and Algorithms project that builds a
+search engine over Computer Science Stack Exchange questions. Its implemented
+backend includes XML preprocessing, a Lexicon, Forward and Inverted Indexes,
+term-range barrels, weighted TF-IDF keyword search, optional semantic and
+hybrid retrieval, Trie-based autocomplete, and a FastAPI API.
 
-CodeAtlas is a search engine for technical knowledge built
-using concepts and algorithms from Data Structures and
-Algorithms (DSA).
+## Implemented scope
 
-The project uses Stack Exchange data to provide efficient
-searching, relevance-based ranking, autocomplete, and
-semantic search.
+- Preprocesses question rows from `Posts.xml` into UTF-8 JSONL documents.
+- Builds file-based Lexicon, Forward Index, Inverted Index, and barrel data.
+- Searches with OR candidate retrieval and deterministic weighted TF-IDF ranking.
+- Supports semantic retrieval and Reciprocal Rank Fusion when a semantic index
+  and its matching model assets are available. LSA is the default build method;
+  the BGE FastEmbed model is optional.
+- Suggests Lexicon terms by prefix, ordered by document frequency and then
+  alphabetically.
+- Exposes the API through one FastAPI application.
 
-## Project Objectives
+There is no frontend in the current repository. Dynamic document ingestion,
+incremental index updates, deployment, semantic relevance evaluation, and
+production performance verification are not implemented or verified.
 
-- Implement a custom Lexicon.
-- Implement Forward and Inverted Indexes.
-- Implement Index Partitioning using Barrels.
-- Develop efficient search and ranking algorithms.
-- Implement Trie-based autocomplete.
-- Explore semantic search.
-- Support dynamic content addition.
+## Technology and dependencies
 
-## Technology Stack
+The backend is Python 3. The tested environment is Python 3.13.15 and includes
+FastAPI, Uvicorn, lxml, NumPy, SciPy, pytest, and HTTPX. Preprocessing uses the
+project's regex tokenizer; it does not use NLTK resources. FastEmbed is only
+needed for the optional BGE embedding method. Dependency files are:
 
-| Component | Technology |
-|---|---|
-| Language | Python 3 |
-| Backend | FastAPI |
-| Frontend | Next.js |
-| Frontend Language | TypeScript |
-| Styling | Tailwind CSS |
-| XML Processing | lxml |
-| Text Processing | NLTK |
-| Version Control | Git and GitHub |
+- `requirements-test.txt` for the tested API and test environment.
+- `docs/requirements/requirements-semantic.txt` for optional semantic runtime
+  dependencies, including FastEmbed.
 
-## Dataset
+The repository does not currently provide a separate general-purpose runtime
+requirements file. Uvicorn 0.54.0 is the version in the tested backend
+environment and is installed separately below to run the ASGI server.
 
-Initial dataset: Computer Science Stack Exchange.
+## Repository layout
 
-Source: https://archive.org/details/stackexchange
-
-## Project Structure
-
-- backend/ - Backend and search engine implementation
-- frontend/ - Web application
-- data/ - Raw and processed datasets
-- indexes/ - Generated indexing structures
-- scripts/ - Utility scripts
-- tests/ - Testing
-- docs/ - Project documentation
-
-## Integration Tests
-
-The search integration tests use the generated dataset and indexes and are
-skipped unless explicitly enabled. With the backend runtime dependencies
-installed, run these commands from the repository root in PowerShell:
-
-```powershell
-$python = "backend\.venv\Scripts\python.exe"
-& $python -m pip install -r requirements-test.txt
-$env:CODEATLAS_RUN_INTEGRATION = "1"
-& $python -m pytest tests/integration/test_search_integration.py -v
+```text
+backend/app/                 FastAPI application and routes
+backend/search_engine/       preprocessing, indexing, search, semantic, autocomplete
+data/raw/                    local Stack Exchange XML input
+data/processed/              generated document JSONL and processing report
+indexes/                     generated Lexicon, indexes, barrels, and semantic data
+models/                      optional downloaded BGE model cache
+scripts/                     preprocessing, index-build, and benchmark commands
+tests/                       unit, API, and opt-in real-data integration tests
+docs/                        phase reports, architecture, requirements, and roadmap
 ```
 
-Without `CODEATLAS_RUN_INTEGRATION=1`, ordinary test runs skip the integration
-tests without loading the dataset or indexes.
+The frontend described in the roadmap has not been added. Raw dump files,
+processed documents, generated indexes, and model files are local artifacts and
+are ignored by Git; the index `.gitkeep` files preserve empty directories.
 
-## Academic Information
+## Setup and run
 
-Course: CS-250 - Data Structures and Algorithms
+From the repository root in PowerShell, create and populate the tested
+environment:
 
-University: NUST
+```powershell
+python -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install -r requirements-test.txt
+backend\.venv\Scripts\python.exe -m pip install uvicorn==0.54.0
+```
 
-Class: BESE-2025
+With the processed data and keyword indexes available, run the API:
 
-Semester: Fall 2026
+```powershell
+backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload
+```
 
-## Project Status
+The app uses the repository root by default. Set `CODEATLAS_ROOT` to use another
+directory containing the expected `data/processed` and `indexes` paths. Search
+services load their indexes lazily; semantic resources are only loaded on a
+semantic or hybrid request.
 
-Currently in the initial project setup and planning stage.
+## Reproduce data and indexes
 
-## License
+The preprocessing script expects `data/raw/Posts.xml`:
 
-Dataset licensing and attribution will follow the
-applicable Stack Exchange data dump license.
+```powershell
+backend\.venv\Scripts\python.exe scripts/preprocess_dataset.py
+backend\.venv\Scripts\python.exe scripts/build_lexicon.py
+backend\.venv\Scripts\python.exe scripts/build_forward_index.py
+backend\.venv\Scripts\python.exe scripts/build_inverted_index.py
+backend\.venv\Scripts\python.exe scripts/build_barrels.py --barrel-capacity 1000
+```
+
+To persist an optional autocomplete Trie (the API itself builds and caches its
+Trie from the Lexicon on first use):
+
+```powershell
+backend\.venv\Scripts\python.exe scripts/build_autocomplete.py --lexicon indexes/lexicon --output indexes/autocomplete/trie.jsonl
+```
+
+Semantic embeddings default to the corpus-fitted LSA method and do not require
+a pretrained-model download:
+
+```powershell
+backend\.venv\Scripts\python.exe scripts/build_document_embeddings.py data/processed/documents.jsonl --method lsa --output indexes/semantic
+```
+
+The optional BGE method requires its model assets. The script only permits a
+one-time download when `--download` is explicitly supplied. No pretrained-model
+or real-corpus semantic API validation is claimed by the current test results.
+
+## API
+
+`GET /api/search` accepts `q`, positive integer `limit` (default `10`), and
+`mode` (`keyword`, `semantic`, or `hybrid`; default `keyword`). Empty or
+whitespace-only queries and invalid parameters return HTTP 422. Semantic
+resource load failures return 503. Keyword responses contain `query`, `total`,
+and `results`; each keyword result contains `doc_id`, `score`, `title`, `body`,
+and `tags`. Semantic and hybrid results also include `source` (`semantic` or
+`hybrid`). Hybrid scores are RRF scores and are not comparable to keyword or
+cosine scores. The compatibility route `GET /api/semantic-search` accepts
+`q`, positive `limit`, and `mode=semantic|hybrid`.
+
+`GET /api/autocomplete` requires `q` (empty is allowed, maximum length 100) and
+accepts `limit` from 1 to 50 (default `5`). Empty or whitespace prefixes return
+an empty suggestion list; multi-token prefixes are not completed word by word.
+The response is `{"query": "...", "suggestions": [...]}`. Invalid parameters
+return 422, service load failures return 503, and unexpected lookup errors
+return 500 with generic details.
+
+The API also provides `/` and `/health`. Interactive API documentation is
+available at `/docs` while the server is running.
+
+## Tests and current verification
+
+Run the repository suite from the root:
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest -q
+```
+
+The latest reported result is **791 passed, 7 skipped**. The three API test
+modules passed (**32 passed**). The seven skips are opt-in full-data integration
+tests; enable them with `CODEATLAS_RUN_INTEGRATION=1` when the generated corpus
+and indexes are available. Deterministic tests do not establish pretrained
+model quality, real-corpus semantic API integration, or production performance.
+
+## Academic project
+
+- Course: CS-250 — Data Structures and Algorithms
+- University: NUST
+- Class: BESE-2025
+- Semester: Fall 2026
+
+Dataset attribution and licensing information is kept with the Stack Exchange
+data dump materials. This README does not assert a separate license for the
+project source.

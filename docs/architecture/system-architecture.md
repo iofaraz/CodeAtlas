@@ -1,203 +1,41 @@
-
 # CodeAtlas — System Architecture
 
-## 1. Project Overview
+## Current implementation
 
-CodeAtlas is a technical knowledge search engine developed
-as a semester project for CS-250: Data Structures and
-Algorithms at NUST.
+This document records the implemented system as of the current cleanup. CodeAtlas is a Python backend that indexes and searches Computer Science Stack Exchange questions. There is no frontend or dynamic document-ingestion interface in the repository.
 
-The system uses Computer Science Stack Exchange data to
-provide efficient keyword searching, semantic searching,
-relevance-based ranking, autocomplete, and dynamic
-document addition.
-
-The core search and indexing algorithms will be implemented
-by the project team using suitable data structures and
-algorithms.
-
-## 2. Technology Stack
-
-| Component | Technology |
+| Area | Current implementation |
 |---|---|
-| Programming Language | Python 3 |
-| Backend | FastAPI |
-| Frontend | Next.js |
-| Frontend Language | TypeScript |
-| Styling | Tailwind CSS |
-| XML Parsing | lxml |
-| Text Processing | NLTK |
-| Version Control | Git and GitHub |
+| Preprocessing | `lxml` XML parsing, HTML cleanup, and the shared regex tokenizer |
+| Indexing | File-based Lexicon, Forward Index, Inverted Index, and barrels |
+| Keyword search | OR candidate retrieval and weighted title/body/tag TF-IDF ranking |
+| Semantic search | LSA by default; optional BGE/FastEmbed runtime and semantic/hybrid retrieval |
+| Autocomplete | In-memory Trie populated from the Phase 3 Lexicon |
+| API | One FastAPI application in `backend/app/main.py` |
+| UI and ingestion | Not implemented |
 
-## 3. High-Level Architecture
+The current processed document contract and index formats are described in [Indexing Data Contract](indexing-data-contract.md). The project roadmap describes later planned phases; planned work is not part of the current application unless stated here.
+
+## API and resource lifecycle
+
+The application exposes `/`, `/health`, `/api/search`, `/api/semantic-search`, and `/api/autocomplete`. The `/api/search` endpoint defaults to keyword mode and also accepts semantic and hybrid modes. The separate semantic route remains available. Keyword, semantic, and autocomplete routers are registered once in the existing app.
+
+Search, autocomplete, and semantic resources are initialized lazily and cached in application state. Semantic-resource failures return a generic unavailable response for semantic requests; keyword requests do not initialize or depend on semantic resources.
+
+Keyword results contain document ID, score, title, body, and tags. Semantic and hybrid results identify their source. Search does not currently rank using view count, score, creation date, or term positions. See the Phase 5 and Phase 6 reports for exact behavior and validation.
+
+## Data flow
 
 ```text
-             Stack Exchange XML
-                      |
-                      v
-              Data Extraction
-                      |
-                      v
-              HTML Cleaning
-                      |
-                      v
-              Text Processing
-                      |
-                      v
-             Document Collection
-                      |
-                      v
-        +-------------+-------------+
-        |             |             |
-        v             v             v
-     Lexicon      Forward Index   Metadata
-        |             |
-        |             v
-        |        Inverted Index
-        |             |
-        |             v
-        |           Barrels
-        |             |
-        +-------------+
-                      |
-                      v
-               Query Processing
-                      |
-             +--------+--------+
-             |                 |
-             v                 v
-       Keyword Search     Semantic Search
-             |                 |
-             +--------+--------+
-                      |
-                      v
-                Result Ranking
-                      |
-                      v
-                FastAPI Backend
-                      |
-                      v
-             Next.js Frontend
-                      |
-                      v
-                  User
+Posts.xml → preprocessing → processed documents
+                               ├→ Lexicon / Forward Index / Inverted Index → barrels → keyword search
+                               └→ document embeddings → semantic search → optional hybrid fusion
+Lexicon → Trie → autocomplete
+Search services → FastAPI routes
 ```
 
-## 4. Major System Components
+The optional BGE embedding build requires explicit download permission and model assets. LSA is the default embedding build method. No claim is made here about pretrained-model quality, real-corpus semantic API integration, or production performance; those remain unverified.
 
-### 4.1 Data Processing
+## Project targets and planned work
 
-Responsible for reading the original dataset, extracting
-relevant records, cleaning HTML content, normalizing text,
-and preparing searchable documents.
-
-### 4.2 Document Collection
-
-Stores the processed document records and their metadata.
-
-Each document will contain a unique identifier, title,
-body, tags, score, view count, creation date, and other
-relevant fields where available.
-
-### 4.3 Lexicon
-
-Stores unique terms from the processed collection.
-Each term receives a distinct numerical identifier.
-
-### 4.4 Forward Index
-
-Stores the terms associated with each document.
-It serves as an input for inverted-index generation.
-
-### 4.5 Inverted Index
-
-Maps terms to the documents containing those terms.
-It supports keyword-based document retrieval.
-
-All indexing structures will be stored in files rather
-than a database.
-
-### 4.6 Barrels
-
-Divide the inverted index into smaller partitions.
-Only relevant partitions should be loaded during search
-to improve memory efficiency.
-
-### 4.7 Query Processing
-
-Normalizes and tokenizes user queries, identifies terms
-through the lexicon, and retrieves candidate documents.
-
-### 4.8 Keyword Search
-
-Supports single-word and multi-word searches. Multi-word
-queries retrieve documents containing the query terms
-even when those terms are not adjacent.
-
-### 4.9 Semantic Search
-
-Uses permitted word embeddings and custom similarity
-logic to identify conceptually related documents.
-
-### 4.10 Ranking
-
-Ranks retrieved documents using textual relevance,
-frequency, position, and suitable metadata.
-
-### 4.11 Autocomplete
-
-Uses a Trie-based prefix-matching structure and query
-patterns to suggest 3–5 relevant completions.
-
-### 4.12 Dynamic Content Addition
-
-Supports adding documents through:
-- JSON files following the dataset format
-- Plain-text files
-- Manual entry through the user interface
-
-New documents must become searchable without blocking
-ongoing search operations.
-
-### 4.13 Backend
-
-FastAPI exposes endpoints for searching, autocomplete,
-health checks, and document addition.
-
-### 4.14 Frontend
-
-Next.js, TypeScript, and Tailwind CSS provide the
-user-facing search interface and document submission
-interface.
-
-## 5. Data Storage Strategy
-
-The project will use files for:
-- Lexicon
-- Forward index
-- Inverted index
-- Barrels
-- Other generated index artifacts
-
-The processed document collection and ordinary
-application metadata will be handled separately.
-
-No database will be used to store indexing data.
-
-## 6. Performance Considerations
-
-The system will be evaluated against the following targets:
-
-- Single-word query: under 500 ms
-- Five-word query: under 1.5 seconds
-- Autocomplete: under 100 ms
-- New document indexing: within 1 minute
-- RAM consumption: within the instructor's specified limits
-
-Index updates must not block search operations.
-
-## 7. Architecture Status
-
-This document describes the planned architecture.
-Individual components will be updated as they are
-implemented, tested, and integrated.
+The roadmap includes latency, memory, dynamic-ingestion, frontend, and deployment targets. These are targets, not measured outcomes. Dynamic indexing, a Next.js interface, deployment, and performance verification remain future work.

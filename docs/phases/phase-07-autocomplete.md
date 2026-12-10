@@ -2,36 +2,31 @@
 
 **Owner:** Asadullah
 
+**Status:** Implemented and integrated in the existing FastAPI application. The deterministic suite covers the Trie, Lexicon loading, persistence, service, and API. Real-Lexicon latency and production performance remain unverified.
+
 ## 1. Objective
 
-Suggest Lexicon terms as the user types a prefix (`bin` → `binary-tree`, `binary`, `binary-search`), using a Trie built from the existing Lexicon, with deterministic frequency-based ranking and a FastAPI endpoint.
+Suggest Lexicon terms for a typed prefix using a Trie, deterministic frequency-based ranking, and a FastAPI endpoint.
 
 ## 2. Architecture
 
 ```text
-Lexicon (JSONL, read-only) ──► lexicon_reader ──► Trie ──► AutocompleteService ──► router (/api/autocomplete)
-                                                   │              ▲
-                                            trie_storage          └── shared query normalizer (Phase 5)
-                                          (optional persistence)
+Phase 3 Lexicon JSONL → lexicon_reader → Trie → AutocompleteService → /api/autocomplete
+                                                     ↑
+                                      shared Phase 5 QueryProcessor
 ```
 
-The autocomplete package is independent of keyword and semantic ranking. It never writes to the Lexicon and never assigns term IDs.
+The service is independent of keyword and semantic ranking. It does not write to the Lexicon or assign term IDs. The API lazily loads the Lexicon and caches the service in the running process. `trie_storage.py` can persist a Trie, but the API currently builds from the Lexicon rather than loading that saved file.
 
-## 3. Data structures
+## 3. Data structures and behavior
 
-- **`_Node`** (`__slots__`): `children: dict[char, _Node]`, `is_word`, `df`, and `top` — a cached list of the best `cache_size` completions `(-df, word)` in the node's subtree.
-- **`Trie`**: root node, term count, `cache_size` (default 10), lazy cache-valid flag.
-- The Trie is intentionally materialized in memory (vocabulary only). No postings or documents are stored.
+- Trie nodes store character children, whether a node completes a word, its document frequency, and a cached list of the best completions.
+- Higher document frequency ranks first; ties use alphabetical order. Results are deterministic.
+- Cache construction is iterative and lazy. Prefix lookup walks the Trie; larger limits traverse the matching subtree.
+- Prefix normalization uses `QueryProcessor.normalize`, shared with query processing and the Phase 2 tokenizer. Empty, whitespace-only, or multi-token normalized prefixes return no suggestions. Punctuation and technical terms follow the shared tokenizer's normalization.
+- Terms are unigram Lexicon entries. The service does not complete only the last word of a multi-word prefix.
 
-## 4. Algorithms
-
-- **Insert:** walk/create one node per character, O(len(word)). Re-inserting a word replaces its `df` (last wins) and never duplicates it.
-- **Ranking:** higher `df` first, ties broken by lexicographic order. Fully deterministic and independent of insertion order.
-- **Cache build:** a single iterative post-order pass merges each node's own term and its children's cached lists, keeping the best `k` with `heapq.nsmallest`. It runs lazily on the first query after inserts, so bulk loading is cheap and long terms cannot cause recursion errors.
-- **Search:** walk to the prefix node, O(len(prefix)). If `limit <= cache_size`, return the cached list. Otherwise traverse the subtree and select the best `limit` with a heap.
-- **Normalization:** the service normalizes the prefix with the shared Phase 5 `QueryProcessor.normalize` (a minimal fallback is used, with a logged warning, if it is not importable). A normalized prefix that is empty or contains whitespace returns `[]`.
-
-## 5. Public interfaces
+## 4. Interfaces and API contract
 
 ```python
 Trie(cache_size=10)
@@ -39,86 +34,59 @@ Trie.insert(word, df=0) -> None
 Trie.contains(word) -> bool
 Trie.search_prefix(prefix, limit=5) -> list[str]
 Trie.get_df(word) -> int | None
-Trie.iter_terms() -> Iterator[tuple[str, int]]       # ascending order
+Trie.iter_terms() -> Iterator[tuple[str, int]]
 
-AutocompleteService(trie, normalizer=None)
 AutocompleteService.from_lexicon(lexicon_path, normalizer=None)
 AutocompleteService.from_saved_trie(trie_path, normalizer=None)
 AutocompleteService.suggest(prefix, limit=5) -> list[str]
-
-save_trie(trie, path) -> int          load_trie(path) -> Trie
-build_autocomplete_router(get_service) -> fastapi.APIRouter
 ```
 
-**HTTP:** `GET /api/autocomplete?q=bin&limit=5` returns `{"query": "bin", "suggestions": [...]}`. `q` is required (empty allowed, max 100 chars) and `limit` is 1–50 (default 5); invalid parameters return 422. If the service cannot be loaded the endpoint returns 503, and unexpected failures return 500. Both use generic messages with no paths or tracebacks.
+`GET /api/autocomplete?q=bin&limit=5` returns `{"query":"bin","suggestions":[...]}`. `q` is required (empty is allowed; maximum 100 characters). `limit` is an integer from 1 to 50, default 5. Invalid parameters return 422. Service-load failures return 503 and unexpected lookup failures return 500, with generic error details.
 
-**Errors:** `LexiconFormatError`, `TrieFormatError` (both `ValueError`), `TrieWriteError` (`OSError`), `FileNotFoundError`.
+Errors include `LexiconFormatError`, `TrieFormatError`, `TrieWriteError`, and `FileNotFoundError`.
 
-**Policies:** empty prefix → `[]`; unknown prefix → `[]`; `limit=0` → `[]`.
+## 5. Files and persistence
 
-## 6. File structure
+The Phase 3 Lexicon JSONL rows contain `term_id`, `term`, and `df`. The reader validates positive contiguous IDs beginning at 1, strict alphabetical term ordering, and positive integer document frequencies. Blank or malformed rows raise a format error rather than being skipped.
 
-```text
-backend/search_engine/autocomplete/
-    __init__.py  trie.py  lexicon_reader.py  trie_storage.py
-    autocomplete_service.py  router.py
-scripts/build_autocomplete.py        scripts/benchmark_autocomplete.py
-tests/test_autocomplete/
-    test_trie.py  test_prefix_search.py  test_suggestion_ranking.py
-    test_autocomplete_service.py  test_autocomplete_api.py  test_autocomplete_performance.py
-docs/phases/phase-07-autocomplete.md
-```
+The optional saved Trie at `indexes/autocomplete/trie.jsonl` contains a header with format `codeatlas-autocomplete-trie`, integer version `1`, and `term_count`; subsequent rows contain `[term, df]` pairs in strictly ascending term order. Loading validates the format, version, count, ordering, duplicates, and types. Saving uses a temporary file and atomic replacement. The Trie can be regenerated from the Lexicon.
 
-**Persistence format** (`indexes/autocomplete/trie.jsonl`, optional): JSONL with the header `{"format": "codeatlas-autocomplete-trie", "format_version": 1, "term_count": N}`, then one `["term", df]` per line in strictly ascending term order. It is validated on load (format, version, count, ordering/duplicates, types), written atomically (temp file + `os.replace`), and can always be regenerated from the Lexicon.
+Relevant implementation files are under `backend/search_engine/autocomplete/`; the build utility is `scripts/build_autocomplete.py`.
 
-## 7. Testing
+## 6. Testing and verification
 
-`python -m pytest tests/test_autocomplete` — 105 tests, all passing. They cover insertion, duplicates, prefix and exact-word matches, missing and empty prefixes, mixed-case/whitespace normalization, limits, frequency ordering, tie-breaking and determinism (including comparison with brute-force ranking), Lexicon parsing errors, persistence round-trip and corruption cases, failed-save safety, and the API (format, validation, 503/500 without leaks).
+Focused autocomplete and API tests use temporary files and deterministic inputs. The latest reported repository result is **791 passed, 7 skipped**; the three API test modules reported **32 passed**. The skips are opt-in real-data integration tests. No real-Lexicon performance result is claimed.
 
-Tests use temporary directories, no network, and no real indexes.
+The historical synthetic benchmark figures below are retained from an earlier environment and do not verify the current implementation or project performance targets.
 
-## 8. Performance measurements
-
-`python scripts/benchmark_autocomplete.py --terms 200000 --queries 5000`
-
-| Item | Value |
+| Historical measurement | Recorded value |
 |---|---|
-| Vocabulary | 200,000 **synthetic** random terms (not the real Lexicon) |
-| Environment | Anthropic sandbox container, Python 3.12.3 (not the project machine) |
-| Build + first cache build | 5.52 s |
-| Query latency (5,000 random prefixes, limit 5) | mean 0.0026 ms, median 0.0026 ms, p99 0.0053 ms, max 0.118 ms |
+| Synthetic vocabulary | 200,000 random terms |
+| Environment | Python 3.12.3 sandbox |
+| Build plus first cache | 5.52 s |
+| Query latency, 5,000 random prefixes | mean 0.0026 ms, p99 0.0053 ms, max 0.118 ms |
 
-This is in-process lookup time only and excludes HTTP and JSON overhead. **TODO before claiming the < 100 ms target:** re-run on the project machine against the real Lexicon (`--lexicon <path>`) and record the vocabulary size and hardware here.
+The previously referenced `scripts/benchmark_autocomplete.py` is not present in the repository, so those measurements are not reproducible with that command. Re-measurement against the real Lexicon on the project machine is still needed before making a latency claim.
 
-## 9. Limitations
+## 7. Limitations
 
-- Prefix-only matching; there is no fuzzy or typo-tolerant matching and no infix search.
-- Terms are unigram Lexicon entries, so a multi-word prefix (e.g. `binary tr`) returns `[]`; completing only the last word is not implemented.
-- Ranking uses document frequency only, with no personalization or query-log popularity.
-- The whole vocabulary lives in memory. The first query after startup or inserts pays a one-off cache build (about 5.5 s for 200k terms in the benchmark, mostly insertion).
-- The Lexicon reader assumes JSONL with `term` and `df` fields. Blank or invalid lines raise errors rather than being skipped.
-- The normalization fallback is only an approximation of the Phase 2 convention.
+- Matching is prefix-only; fuzzy and infix search are not implemented.
+- The Trie holds vocabulary in memory, and its first lookup pays the cache-build cost.
+- Ranking uses document frequency and alphabetical tie-breaking only.
+- Real-data latency and production performance have not been verified.
 
-## 10. Integration instructions
+## 8. Application integration
 
-1. Build or persist (optional): `python scripts/build_autocomplete.py --lexicon indexes/lexicon --output indexes/autocomplete/trie.jsonl`
-2. In the existing FastAPI app, add a cached loader and mount the router (no new app is created):
+`backend/app/main.py` mounts the autocomplete router once alongside search and semantic search. Its service loader is cached and lazy; a request for autocomplete does not require semantic resources. The API does not currently load the optional persisted Trie.
 
-```python
-from functools import lru_cache
-from search_engine.autocomplete import AutocompleteService
-from search_engine.autocomplete.router import build_autocomplete_router
-from search_engine.query.query_processor import QueryProcessor
+Build the optional persisted Trie with:
 
-@lru_cache(maxsize=1)
-def get_autocomplete_service() -> AutocompleteService:
-    return AutocompleteService.from_lexicon(
-        "indexes/lexicon", normalizer=QueryProcessor().normalize
-    )
-
-app.include_router(build_autocomplete_router(get_autocomplete_service))
+```powershell
+backend\.venv\Scripts\python.exe scripts/build_autocomplete.py --lexicon indexes/lexicon --output indexes/autocomplete/trie.jsonl
 ```
 
-3. Run the regression suite: `python -m pytest --basetemp=.\.pytest-tmp-full`, then delete `.pytest-tmp-full`.
+Run focused tests with:
 
-**Shared-contract confirmations needed:** the empty-prefix policy, the `df`-then-alphabetical ordering, the 1–50 `limit` range, and the `QueryProcessor` import path (`search_engine.query.query_processor`).
+```powershell
+backend\.venv\Scripts\python.exe -m pytest tests/test_autocomplete
+```

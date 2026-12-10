@@ -1,6 +1,10 @@
 
 # Phase 1 — Project Foundation
 
+This report records the repository at the end of Phase 1. Statements below
+that describe later phases as pending are historical phase status, not current
+repository status; see the README and roadmap for current implementation.
+
 ## 1. Objective
 
 Establish the initial CodeAtlas development environment,

@@ -53,3 +53,12 @@ def test_process_preserves_original_query(processor):
     raw_query = "  PYTHON   C++  "
 
     assert processor.process(raw_query).raw_query == raw_query
+
+
+def test_normalize_uses_tokenizer_technical_spacing_and_preserves_prefix_text(processor):
+    assert processor.normalize(" C ++ ") == "c++"
+    assert processor.normalize("C #") == "c#"
+    assert processor.normalize("Node.js") == "node.js"
+    assert processor.normalize("Binary Tree") == "binary tree"
+    assert processor.normalize("binar") == "binar"
+    assert processor.normalize("  \t ") == ""

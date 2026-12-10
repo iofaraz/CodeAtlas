@@ -57,7 +57,7 @@ def get_semantic_retriever(request: Request, search_service: SearchService):
         if retriever is None:
             try:
                 retriever = build_semantic_retriever(search_service)
-            except (ImportError, RuntimeError) as error:
+            except Exception as error:
                 logger.exception("semantic search could not be loaded")
                 raise HTTPException(
                     status_code=503, detail="semantic search is not available"

@@ -20,11 +20,11 @@ that every required feature is implemented and tested.
 | FR-05 | Barrel partitioning | 4 | Partition retrieval tests |
 | FR-06 | Single-word search | 5 | Search test cases |
 | FR-07 | Multi-word search | 5 | Multi-term query tests |
-| FR-08 | Relevance ranking | 5 | Ranking evaluation |
-| FR-09 | Metadata-based ranking | 5 | Metadata contribution tests |
-| FR-10 | Semantic search | 6 | Similarity evaluation |
-| FR-11 | Trie autocomplete | 7 | Prefix lookup tests |
-| FR-12 | 3–5 suggestions | 7 | Suggestion count tests |
+| FR-08 | Relevance ranking | 5 | Deterministic weighted TF-IDF ordering tests; relevance evaluation remains pending |
+| FR-09 | Metadata-based ranking | 5 | Not implemented: current ranker uses title/body/tag TF-IDF only |
+| FR-10 | Semantic search | 6 | Deterministic retrieval tests; real-model quality evaluation remains pending |
+| FR-11 | Trie autocomplete | 7 | Trie, service, and API tests |
+| FR-12 | 3–5 suggestions | 7 | Endpoint supports a configurable limit; defaults to 5, API permits 1–50 |
 | FR-13 | Dynamic document addition | 8 | Ingestion tests |
 | FR-14 | JSON input | 8 | JSON ingestion tests |
 | FR-15 | Plain-text input | 8 | Text ingestion tests |
@@ -87,16 +87,21 @@ Phase 2 verification:
 | Initial Document model | Complete |
 | Dataset processing | Complete |
 | Core indexing structures | Complete; full-corpus build and cross-index verification passed |
-| Search and ranking | Not Started |
-| Semantic search | Not Started |
-| Autocomplete | Not Started |
+| Search and ranking | Implemented and deterministically tested; metadata ranking and quality evaluation remain pending |
+| Semantic search | Implemented and deterministically tested; real pretrained model, real-data integration, and quality remain unverified |
+| Autocomplete | Implemented and deterministically tested; real-Lexicon performance remains unverified |
 | Dynamic content addition | Not Started |
 | Frontend | Not Started |
-| Performance verification | Not Started |
+| Performance verification | In progress; project latency and memory targets remain unverified |
 | Deployment | Not Started |
 
 Only requirements that have been implemented and
 verified should be marked Complete.
+
+The latest reported full repository suite is **791 passed, 7 skipped**; the
+three API modules reported **32 passed**. The skips are opt-in real-data
+integration tests. Deterministic tests do not verify pretrained-model quality,
+real-corpus semantic API operation, or production performance.
 
 ## 8. Phase 3 Full-Dataset Verification
 

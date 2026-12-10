@@ -4,6 +4,9 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
+.pytest-tmp-*/
+/.pytest-tmp-full/
 
 # Environment variables
 .env
@@ -52,3 +55,5 @@ Thumbs.db
 pyproject.toml
 uv.lock
 models/
+indexes/semantic/
+indexes/autocomplete/

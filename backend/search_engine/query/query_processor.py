@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from ..preprocessing.normalizer import normalize_text
 from ..preprocessing.tokenizer import tokenize
 
 
@@ -16,6 +17,17 @@ class ProcessedQuery:
 
 class QueryProcessor:
     """Prepare a query using the project's shared tokenizer."""
+
+    def normalize(self, query: str) -> str:
+        """Normalize prefix text, applying the tokenizer's technical spacing rules."""
+        if not isinstance(query, str):
+            raise TypeError("query must be a string")
+        normalized = normalize_text(query)
+        tokens = tokenize(normalized)
+        compact = "".join(normalized.split())
+        if len(tokens) == 1 and tokens[0] == compact:
+            return tokens[0]
+        return normalized
 
     def process(self, query: str) -> ProcessedQuery:
         """Tokenize a string query and collect unique terms in first-use order."""

@@ -2,163 +2,48 @@
 
 **Owner:** Rafay
 
-**Status:** implemented and unit-tested, adapted to the Phase 5 modules. Real-model run and API wiring are pending.
+**Status:** Semantic and hybrid modes are wired into `/api/search`; the separate semantic router is mounted in the existing FastAPI app. Deterministic tests cover retrieval mechanics. A real pretrained-model run and real-data API integration remain unverified. Model quality and production performance have not been verified.
 
-## 1. Objective
+## 1. Objective and current behavior
 
-Retrieve conceptually related questions even when they share no words with the query, and combine this with keyword search.
+Semantic mode retrieves by embedding similarity. Hybrid mode combines keyword and semantic rankings using Reciprocal Rank Fusion (RRF). The embedding build script defaults to corpus-fitted LSA. BGE through FastEmbed is an optional build/runtime choice and its model files are not downloaded by ordinary requests.
 
-## 2. Architecture
-
-```
-Build:  processed JSONL -\> title + tags + body -\> collapse whitespace -\> model -\> indexes/semantic/  
-Query:  query -\> collapse whitespace -\> model -\> cosine against all vectors -\> top-k -\> read documents  
-Hybrid: keyword ranking + semantic ranking -\> Reciprocal Rank Fusion
+```text
+Documents → text preparation → selected embedding model → semantic index
+Query → shared empty-query validation → embedding → exact cosine scan → top results
+Keyword ranking + semantic ranking → RRF for hybrid mode
 ```
 
-### Embedding model
+Document and query text use collapsed whitespace; document text is title, tags, then body. Query token processing is used to reject queries with no usable tokens, while the complete whitespace-normalized sentence is sent to the embedding model.
 
-| Item | Value |
-| - | - |
-| Name / version | `BAAI/bge-small-en-v1.5` / `v1.5-qdrant-onnx-q` |
-| Type | Pretrained transformer sentence encoder, English |
-| Source | BAAI; quantized ONNX export `Qdrant/bge-small-en-v1.5-onnx-Q` |
-| License | MIT |
-| Dimensions | 384 |
-| Tokenization | The model's own tokenizer, applied by `fastembed`; input truncated at 512 tokens |
-| Query instruction | `Represent this sentence for searching relevant passages: ` (queries only) |
-| Runtime | `fastembed==0.9.1` (ONNX Runtime, CPU, no PyTorch) and NumPy |
-| Download size | about 0.07 GB (figure listed by fastembed) |
-| Runtime memory | **not measured** |
-| Offline | Yes after one download; query time uses local files only |
-| Paid API | None |
+## 2. Retrieval and ranking
 
+Semantic retrieval computes exact cosine similarity against the loaded vector matrix. It is a linear scan over the available vectors, not an approximate nearest-neighbor index. Results are ordered by similarity and then document ID. Hybrid ranking uses RRF with `k=60` and a candidate depth of 100 by default; its scores are rank-fusion values and are not comparable to keyword or cosine scores.
 
-**To confirm:** the instructor allows a pretrained model, and the team accepts the new dependency.
+The loaded index metadata must match the selected query model and text-preparation version. A mismatch or missing resource makes semantic retrieval unavailable. This does not prevent keyword mode from serving requests.
 
-Another model can be used by supplying any object with `name`, `version`, `dimension`, `embed\_documents()` and `embed\_query()`, then rebuilding.
+## 3. API integration and lifecycle
 
-## 3. Data structures
+The existing FastAPI app mounts `/api/search` and `/api/semantic-search` once. `/api/search` accepts `mode=keyword` (default), `mode=semantic`, or `mode=hybrid`. The compatibility `/api/semantic-search` endpoint accepts semantic or hybrid mode.
 
-- `indexes/semantic/document\_embeddings.jsonl`: `\{"doc\_id": 101, "vector": \[...\]\}` per line.
+The semantic router imports model and index loaders only when a semantic request first needs them. It loads the semantic index and matching query model, builds the retriever, and caches it in application state. Loading failures return generic HTTP 503 responses. Keyword mode uses the shared keyword service and does not initialize semantic resources.
 
-- `indexes/semantic/embedding\_metadata.json`: format version, model name and version, dimension, count, SHA-256 of the vector file, text preparation version.
+Semantic runtime requirements are at `docs/requirements/requirements-semantic.txt`. The default LSA path uses NumPy and SciPy. FastEmbed is needed only for the optional BGE model. The BGE build command requires explicit `--download` to fetch its model; no model download is performed as part of the documented deterministic test run.
 
-- In memory: a float32 matrix (N × 384, unit rows) and an int64 id array. This is intentionally materialized.
+## 4. Data and implementation files
 
-- Document store: `doc\_id -\> byte offset`; titles and bodies stay on disk.
+Semantic implementation is under `backend/search_engine/semantic/`. The build utility is `scripts/build_document_embeddings.py`; it accepts `documents` as its input path, defaults to `--method lsa`, and can select `--method bge`. Embedding storage and metadata live under the configured `indexes/semantic` directory. The API uses the Phase 5 document store for result hydration.
 
-## 4. Algorithms
+Install optional semantic dependencies with:
 
-- **Cosine similarity:** rows and query are scaled to unit length, so similarity is a dot product.
-
-- **Candidate selection:** exact scan of every vector, O(N·d). No approximate index.
-
-- **Top-k:** partition, then sort by score descending and `doc\_id` ascending.
-
-- **Zero vectors** never match. NaN, infinity and wrong dimensions raise errors.
-
-- **Missing data:** a document with no vector cannot be returned; a vector with no document is skipped with a warning.
-
-- **RRF:** `score(d) = Σ 1 / (k + rank)`, `k = 60`, over the top 100 of each list (`rrf\_k`, `candidate\_depth`). Ties break by `doc\_id`.
-
-- `QueryProcessor.process()` decides whether a query is empty, as in keyword search. The model itself receives the original sentence (whitespace collapsed), because keyword tokens lose meaning. Documents are prepared the same way. **Team agreement needed:** the spec expected shared normalization.
-
-## 5. Public interfaces
-
-```
-SemanticRetriever(index, model, processor, documents).search(query, limit=10)  
-HybridSearchService(keyword\_service, semantic\_retriever=None, rrf\_k=60,  
-                    candidate\_depth=100).search(query, limit=10, mode="keyword")  
-build\_document\_embeddings(documents\_path, output\_directory, model, batch\_size=32, progress=None)
+```powershell
+backend\.venv\Scripts\python.exe -m pip install -r docs/requirements/requirements-semantic.txt
 ```
 
-Results are `SemanticSearchResult`, a subclass of the Phase 5 `SearchResult` that adds `source` (the Phase 5 class does not have it). Semantic `score` is cosine similarity; hybrid `score` is the RRF value. The two are not comparable with keyword scores.
+For the optional BGE build, use the script's explicit `--download` option only when downloading model assets is intended. Do not run a full-corpus build as part of the deterministic test workflow.
 
-## 6. File structure
+## 5. Verification and limitations
 
-```
-backend/search\_engine/semantic/  
-    embedding\_model.py  document\_embeddings.py  embedding\_storage.py  
-    similarity.py  semantic\_retriever.py  hybrid\_search.py  document\_store.py  
-scripts/build\_document\_embeddings.py  scripts/benchmark\_semantic.py  
-tests/test\_semantic/  
-requirements-semantic.txt
-```
+Semantic unit tests use deterministic test embeddings and isolated temporary artifacts. The latest reported repository run was **791 passed, 7 skipped**, including **32 passed** across the three API test modules. The skips are opt-in real-data integration tests. This evidence verifies deterministic code paths, not semantic relevance.
 
-`hybrid\_search.py` and `document\_store.py` are additions to the proposed structure.
-
-## 7. Testing
-
-`python -m pytest tests/test\_semantic`
-
-Tests use a deterministic word-hash model, temporary directories and no network. They check the mechanics, **not** semantic quality. They import the real Phase 5 modules.
-
-One optional test checks the real model: set `CODEATLAS\_REAL\_MODEL` to the model cache folder.
-
-## 8. Performance
-
-Random 384-dimension vectors, Linux cloud container, 2 vCPU (Intel Xeon), 7 GB RAM, Python 3.13. 100 queries per size.
-
-| Documents | Index load | Matrix | Similarity + top-10, median / p95 |
-| - | - | - | - |
-| 10,000 | 0.97 s | 15.4 MB | 0.6 / 0.7 ms |
-| 100,000 | 9.77 s | 153.6 MB | 9.2 / 9.9 ms |
-
-
-### Measured on the project data (LSA, 50,083 documents)
-
-| Measure | Result |
-| - | - |
-| Build time | 75.2 s (the script's reported time) |
-| Index load | 3.14 s |
-| Vector matrix | 40.1 MB |
-| Query embedding + similarity + top-10 | median 2.1 ms, p95 3.6 ms |
-
-
-Query timings exclude reading document titles and bodies, and the API. Test machine (4c,8t, 16gbram)
-
-These **exclude** model inference and reading documents. Real query latency, build speed and model memory are still to be measured:
-
-```
-python scripts/build\_document\_embeddings.py \<processed.jsonl\> --download  
-python scripts/benchmark\_semantic.py
-```
-
-## 9. Limitations
-
-- English model; text beyond 512 tokens does not affect the vector.
-
-- Semantic mode has no relevance threshold, so it returns the nearest documents even when none are relevant.
-
-- JSONL loading is slow at large sizes. A binary `.npy` cache would help.
-
-- No incremental update: any corpus change needs a full rebuild.
-
-- The exact model file revision is not pinned.
-
-- Ranking quality has not been evaluated.
-
-## 10. Integration instructions
-
-1. Copy these folders into the repository. No existing Phase 2–5 file should be overwritten.
-
-2. `pip install -r requirements-semantic.txt`; add `models/` and `indexes/semantic/` to `.gitignore`.
-
-3. Phase 5 modules used: `search/models.py` (`SearchResult`), `query/query\_processor.py` (`QueryProcessor.process`), `search/search\_service.py` (`search(query, limit)`). Check that the service accepts a limit of 100.
-
-4. Confirm the processed JSONL uses `doc\_id`, `title`, `body`, `tags` and holds the original text. If not, adapt `document\_store.py`.
-
-5. Build the embeddings (section 8).
-
-6. In the existing FastAPI app, create these once at start-up:
-
-```
-model = FastEmbedModel(cache\_dir="models")  
-retriever = SemanticRetriever(load\_embeddings("indexes/semantic"), model,  
-                              QueryProcessor(), JsonlDocumentStore(PROCESSED\_PATH))  
-service = HybridSearchService(keyword\_search\_service, retriever)
-```
-
-The `/api/search` route then calls `service.search(q, limit, mode)`. Map `ValueError` to 400 and `SemanticUnavailableError` to 503. If loading fails (`ModelUnavailableError`, `EmbeddingStorageError`), pass no retriever so keyword search keeps working.
-
+The following remain unverified: inference with a real pretrained model, semantic API operation against the real corpus and generated index, semantic relevance/model quality, end-to-end performance, and production memory use. Historical timing figures elsewhere in earlier phase notes are not current verification evidence.

@@ -1,5 +1,10 @@
 # CodeAtlas - Phase 3 Indexing
 
+This report records Phase 3 scope and verification. Later statements that
+search, ranking, semantic search, or autocomplete are unimplemented describe
+the Phase 3 boundary at that time; see the Phase 5–7 reports for current
+implementation.
+
 ## 1. Phase Overview
 
 Phase 3 implements the three core file-based indexing structures used for
