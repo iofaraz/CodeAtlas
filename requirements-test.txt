@@ -1,0 +1,2 @@
+# Starlette TestClient dependency for opt-in integration tests.
+httpx2==2.18.0

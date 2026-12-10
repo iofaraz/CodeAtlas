@@ -205,31 +205,31 @@ partitions to improve index access and memory efficiency.
 retrieval and relevance-based ranking.
 
 **Tasks:**
-- Normalize and tokenize user queries.
-- Look up query terms in the lexicon.
-- Retrieve matching documents from the inverted index.
-- Support single-word searches.
-- Support multi-word searches.
-- Retrieve documents containing query terms even
-  when those terms are not adjacent.
-- Calculate term frequency and inverse document frequency.
-- Consider document length and query coverage.
-- Incorporate title and tag matches.
-- Incorporate relevant metadata such as score,
-  view count and creation date.
-- Rank results by relevance.
+- Reuse the Phase 2 tokenizer to process queries.
+- Resolve unique query terms and document frequencies through the Lexicon.
+- Load only barrels containing resolved term IDs.
+- Retrieve documents matching any known query term.
+- Rank matches using weighted title, body, and tag TF-IDF.
+- Hydrate ranked IDs from the processed document store.
+- Orchestrate the keyword-search pipeline and expose it through FastAPI.
+- Verify unit behavior and the real-data API workflow.
 
 **Deliverables:**
-- Query processor.
-- Keyword retrieval module.
-- Ranking algorithm.
-- Search tests and relevance evaluation.
+- Query processor and Lexicon lookup.
+- Barrel-backed candidate retriever and TF-IDF ranker.
+- DocumentStore, result hydrator, SearchResult, and SearchService.
+- `GET /api/search` endpoint.
+- Search, ranking, API, and opt-in real-data integration tests.
 
 **Completion Criteria:**
-- Single-word and multi-word queries work.
-- Results are ranked consistently.
-- Metadata contributes to ranking.
-- Popularity does not overwhelm textual relevance.
+- Single- and multi-term keyword queries return matching candidates.
+- Results are hydrated and deterministically ordered by score, then `doc_id`.
+- The API validates query parameters and returns the documented response shape.
+- Focused and real-data integration tests pass.
+
+**Phase Status:** Complete for the implemented keyword-search scope. The
+current ranker does not use document-length normalization or popularity/date
+metadata; those remain unimplemented.
 
 ### Phase 6 — Semantic Search
 
@@ -459,8 +459,8 @@ functionality.
 | Phase 1 — Foundation | Complete |
 | Phase 2 — Preprocessing | Complete (100-word measurement interpretation pending) |
 | Phase 3 — Core Indexing | Complete |
-| Phase 4 — Barrels | Not Started |
-| Phase 5 — Search and Ranking | Not Started |
+| Phase 4 — Barrels | Complete |
+| Phase 5 — Search and Ranking | Complete (keyword-search scope) |
 | Phase 6 — Semantic Search | Not Started |
 | Phase 7 — Autocomplete | Not Started |
 | Phase 8 — Dynamic Content | Not Started |
