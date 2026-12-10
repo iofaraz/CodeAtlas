@@ -1,1 +1,0 @@
-{"term_id": true, "df": 3, "postings": [{"doc_id": 10, "title_tf": 1, "body_tf": 2, "tag_tf": 0}, {"doc_id": 25, "title_tf": 1, "body_tf": 2, "tag_tf": 0}, {"doc_id": 31, "title_tf": 1, "body_tf": 2, "tag_tf": 0}]}
