@@ -68,10 +68,13 @@ def build_document_embeddings(
     model: EmbeddingModel,
     batch_size: int = 32,
     progress: Callable[[int], None] | None = None,
+    corpus_generation_id: str = "base",
 ) -> int:
     """Embed every document with text; return the number of vectors written."""
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")
+    if not isinstance(corpus_generation_id, str) or not corpus_generation_id:
+        raise ValueError("corpus_generation_id must be a non-empty string")
     documents_path = Path(documents_path)
     if not documents_path.is_file():
         raise FileNotFoundError(f"processed documents not found: {documents_path.name}")
@@ -84,5 +87,8 @@ def build_document_embeddings(
         model_name=model.name,
         model_version=model.version,
         dimension=model.dimension,
-        extra={"text_preparation": TEXT_PREPARATION},
+        extra={
+            "text_preparation": TEXT_PREPARATION,
+            "corpus_generation_id": corpus_generation_id,
+        },
     )

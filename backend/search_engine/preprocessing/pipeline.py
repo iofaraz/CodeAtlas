@@ -74,6 +74,30 @@ def _process_cleaned_row(
         return None
 
     tags = parse_tags(row.get("Tags"))
+    return _build_document(
+        doc_id=doc_id,
+        title=title,
+        body=body,
+        tags=tags,
+        score=parse_optional_int(row.get("Score")) or 0,
+        view_count=parse_optional_int(row.get("ViewCount")) or 0,
+        creation_date=row.get("CreationDate"),
+        accepted_answer_id=parse_optional_int(row.get("AcceptedAnswerId")),
+    )
+
+
+def _build_document(
+    *,
+    doc_id: int,
+    title: str,
+    body: str,
+    tags: list[str],
+    score: int = 0,
+    view_count: int = 0,
+    creation_date: str | None = None,
+    accepted_answer_id: int | None = None,
+) -> Document:
+    """Build a canonical Document after content cleaning and tag extraction."""
     title_tokens = tokenize(title)
     body_tokens = tokenize(body)
     tag_tokens = [tag for tag in (normalize_text(tag) for tag in tags) if tag]
@@ -83,10 +107,10 @@ def _process_cleaned_row(
         title=title,
         body=body,
         tags=tags,
-        score=parse_optional_int(row.get("Score")) or 0,
-        view_count=parse_optional_int(row.get("ViewCount")) or 0,
-        creation_date=row.get("CreationDate"),
-        accepted_answer_id=parse_optional_int(row.get("AcceptedAnswerId")),
+        score=score,
+        view_count=view_count,
+        creation_date=creation_date,
+        accepted_answer_id=accepted_answer_id,
         title_tokens=title_tokens,
         body_tokens=body_tokens,
         tag_tokens=tag_tokens,

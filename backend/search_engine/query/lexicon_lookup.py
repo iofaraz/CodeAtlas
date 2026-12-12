@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ..indexing.lexicon import Lexicon
+from ..indexing.delta_lexicon import LexiconReader
 from .query_processor import ProcessedQuery
 
 
@@ -19,13 +19,13 @@ class LexiconLookup:
     """Look up unique query terms in a Lexicon."""
 
     def resolve(
-        self, processed_query: ProcessedQuery, lexicon: Lexicon
+        self, processed_query: ProcessedQuery, lexicon: LexiconReader
     ) -> list[QueryTerm]:
         """Return known unique query terms in their original order."""
         if not isinstance(processed_query, ProcessedQuery):
             raise TypeError("processed_query must be a ProcessedQuery")
-        if not isinstance(lexicon, Lexicon):
-            raise TypeError("lexicon must be a Lexicon")
+        if not isinstance(lexicon, LexiconReader):
+            raise TypeError("lexicon must implement the Lexicon read interface")
 
         query_terms = []
         for token in processed_query.unique_tokens:

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from ..indexing.barrels import BarrelMetadata, BarrelStorage
 from ..query import QueryTerm
+from ..indexing.delta_index import DeltaGenerationSnapshot
 
 
 @dataclass
@@ -32,6 +33,8 @@ class CandidateRetriever:
         query_terms: list[QueryTerm],
         storage: BarrelStorage,
         metadata: BarrelMetadata,
+        *,
+        snapshot: DeltaGenerationSnapshot | None = None,
     ) -> list[CandidateDocument]:
         """Return ordered candidate documents and their matching postings."""
         if not isinstance(query_terms, list):
@@ -51,21 +54,42 @@ class CandidateRetriever:
         loaded_barrels = load_barrels_for_terms(term_ids, metadata)
 
         document_matches: dict[int, dict[int, CandidatePosting]] = {}
+
+        def add_posting(term_id: int, posting: dict) -> None:
+            if term_id not in requested_term_ids:
+                return
+            doc_id = posting["doc_id"]
+            matches = document_matches.setdefault(doc_id, {})
+            candidate_posting = CandidatePosting(
+                term_id=term_id,
+                title_tf=posting["title_tf"],
+                body_tf=posting["body_tf"],
+                tag_tf=posting["tag_tf"],
+            )
+            previous = matches.get(term_id)
+            if previous is not None and previous != candidate_posting:
+                raise ValueError(
+                    f"conflicting base/delta postings for document {doc_id}, term {term_id}"
+                )
+            # Equal duplicates can arise only from a repeated storage record;
+            # retain one logical document/term posting.
+            matches[term_id] = candidate_posting
+
         for records in loaded_barrels.values():
             for record in records:
                 term_id = record["term_id"]
                 if term_id not in requested_term_ids:
                     continue
                 for posting in record["postings"]:
-                    doc_id = posting["doc_id"]
-                    matches = document_matches.setdefault(doc_id, {})
-                    if term_id not in matches:
-                        matches[term_id] = CandidatePosting(
-                            term_id=term_id,
-                            title_tf=posting["title_tf"],
-                            body_tf=posting["body_tf"],
-                            tag_tf=posting["tag_tf"],
-                        )
+                    add_posting(term_id, posting)
+
+        if snapshot is not None:
+            if not isinstance(snapshot, DeltaGenerationSnapshot):
+                raise TypeError("snapshot must be a DeltaGenerationSnapshot")
+            delta_records = snapshot.load_delta_postings(term_ids)
+            for term_id, record in delta_records.items():
+                for posting in record["postings"]:
+                    add_posting(term_id, posting)
 
         return [
             CandidateDocument(

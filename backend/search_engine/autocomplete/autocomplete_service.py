@@ -27,9 +27,13 @@ from __future__ import annotations
 
 import logging
 import unicodedata
+from collections import OrderedDict
 from pathlib import Path
+from threading import RLock
 from typing import Callable, Optional, Union
 
+from ..indexing.delta_lexicon import LexiconReader
+from ..indexing.generation_publication import GenerationPublisher
 from .lexicon_reader import iter_lexicon_terms
 from .trie import DEFAULT_CACHE_SIZE, Trie
 from .trie_storage import load_trie
@@ -103,6 +107,26 @@ class AutocompleteService:
         return cls(trie, normalizer)
 
     @classmethod
+    def from_combined_lexicon(
+        cls,
+        lexicon: LexiconReader,
+        normalizer: Optional[Normalizer] = None,
+        cache_size: int = DEFAULT_CACHE_SIZE,
+    ) -> "AutocompleteService":
+        """Build a Trie from one explicitly selected combined Lexicon snapshot."""
+        if not isinstance(lexicon, LexiconReader) or not callable(
+            getattr(lexicon, "iter_terms", None)
+        ):
+            raise TypeError("lexicon must expose the combined Lexicon read interface")
+        trie = Trie(cache_size=cache_size)
+        for term, df in lexicon.iter_terms():
+            trie.insert(term, df)
+        # A generation Trie is immutable after construction; warm its node
+        # rankings before sharing it across concurrent request threads.
+        trie._ensure_cache()
+        return cls(trie, normalizer)
+
+    @classmethod
     def from_saved_trie(
         cls,
         trie_path: PathLike,
@@ -141,3 +165,76 @@ class AutocompleteService:
     @property
     def term_count(self) -> int:
         return len(self._trie)
+
+
+class GenerationAwareAutocompleteService:
+    """Autocomplete over the combined Lexicon in one leased generation.
+
+    The bounded cache is keyed by immutable generation ID. Trie objects are
+    built once per generation per application process and never mutated after
+    construction. The publisher separately caches validated generation
+    snapshots, so repeated requests do not reload the same artifacts.
+    """
+
+    def __init__(
+        self,
+        publisher: GenerationPublisher,
+        normalizer: Optional[Normalizer] = None,
+        *,
+        cache_size: int = DEFAULT_CACHE_SIZE,
+        generation_cache_size: int = 4,
+    ) -> None:
+        if not isinstance(publisher, GenerationPublisher):
+            raise TypeError("publisher must be a GenerationPublisher")
+        if isinstance(generation_cache_size, bool) or not isinstance(generation_cache_size, int):
+            raise TypeError("generation_cache_size must be a positive integer")
+        if generation_cache_size < 1:
+            raise ValueError("generation_cache_size must be a positive integer")
+        if isinstance(cache_size, bool) or not isinstance(cache_size, int) or cache_size < 1:
+            raise ValueError("cache_size must be a positive integer")
+        if normalizer is None:
+            normalizer = resolve_default_normalizer()
+        elif hasattr(normalizer, "normalize"):
+            normalizer = normalizer.normalize
+        if not callable(normalizer):
+            raise TypeError("normalizer must be callable or provide .normalize()")
+        self.publisher = publisher
+        self.normalizer = normalizer
+        self.cache_size = cache_size
+        self.generation_cache_size = generation_cache_size
+        self._services: OrderedDict[str, AutocompleteService] = OrderedDict()
+        self._lock = RLock()
+
+    def _for_snapshot(self, snapshot) -> AutocompleteService:
+        generation_id = snapshot.generation_id
+        with self._lock:
+            service = self._services.get(generation_id)
+            if service is not None:
+                self._services.move_to_end(generation_id)
+                return service
+            service = AutocompleteService.from_combined_lexicon(
+                snapshot.combined_lexicon,
+                normalizer=self.normalizer,
+                cache_size=self.cache_size,
+            )
+            self._services[generation_id] = service
+            while len(self._services) > self.generation_cache_size:
+                self._services.popitem(last=False)
+            return service
+
+    def suggest(self, prefix: str, limit: int = DEFAULT_LIMIT) -> list[str]:
+        """Capture one generation and rank its published terms by DF and term."""
+        if not isinstance(prefix, str):
+            raise TypeError("prefix must be a str, got %s" % type(prefix).__name__)
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise TypeError("limit must be an int, got %s" % type(limit).__name__)
+        if limit < 0:
+            raise ValueError("limit must be non-negative, got %d" % limit)
+        with self.publisher.capture_snapshot() as snapshot:
+            service = self._for_snapshot(snapshot)
+            return service.suggest(prefix, limit)
+
+    @property
+    def cached_generation_ids(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(self._services)
