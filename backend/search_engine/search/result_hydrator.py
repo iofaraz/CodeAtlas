@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from .document_store import DocumentStore
+from collections.abc import Mapping
 from .models import SearchResult
 from .ranker import RankedDocument
 
@@ -29,7 +29,7 @@ class ResultHydrator:
     def hydrate(
         self,
         ranked_documents: list[RankedDocument],
-        document_store: DocumentStore,
+        document_store,
     ) -> list[SearchResult]:
         """Return hydrated results in the same order as the ranked documents."""
         if not isinstance(ranked_documents, list):
@@ -38,8 +38,9 @@ class ResultHydrator:
             raise TypeError(
                 "ranked_documents must contain only RankedDocument instances"
             )
-        if not isinstance(document_store, DocumentStore):
-            raise TypeError("document_store must be a DocumentStore")
+        get_many = getattr(document_store, "get_many", None)
+        if not callable(get_many):
+            raise TypeError("document_store must provide get_many")
         if not ranked_documents:
             return []
 
@@ -50,14 +51,27 @@ class ResultHydrator:
                 raise ValueError("ranked document doc_id must be a positive integer")
 
         documents_by_id = {}
-        for document in document_store.get_many(
+        fetched = document_store.get_many(
             [ranked.doc_id for ranked in ranked_documents]
-        ):
+        )
+        if isinstance(fetched, Mapping):
+            documents = list(fetched.values())
+        elif isinstance(fetched, list):
+            documents = fetched
+        else:
+            raise MalformedDocumentError(
+                "DocumentStore.get_many must return a mapping or list"
+            )
+        for document in documents:
             if not isinstance(document, dict):
                 raise MalformedDocumentError(
                     "DocumentStore returned a document that is not an object"
                 )
             doc_id = self._required_document_id(document)
+            if doc_id in documents_by_id:
+                raise MalformedDocumentError(
+                    f"DocumentStore returned duplicate document ID {doc_id}"
+                )
             documents_by_id[doc_id] = document
 
         results = []

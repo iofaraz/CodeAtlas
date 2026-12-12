@@ -57,3 +57,13 @@ uv.lock
 models/
 indexes/semantic/
 indexes/autocomplete/
+
+# Phase 8 runtime allocator state (including SQLite WAL/SHM sidecars)
+**/state/dynamic-content.sqlite3*
+**/.dynamic-content.initialized*
+**/state/staging/
+**/state/semantic-refresh/
+**/indexes/dynamic/
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm

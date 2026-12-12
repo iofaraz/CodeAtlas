@@ -10,6 +10,7 @@ from .document_store import DocumentStore
 from .embedding_model import EmbeddingModel
 from .embedding_storage import EmbeddingIndex, EmbeddingStorageError
 from .models import SemanticSearchResult
+from .coverage import SemanticCoverage
 from .similarity import top_k, unit_vector
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,11 @@ class SemanticRetriever:
         all_usable = bool(usable.all())
         self._doc_ids = index.doc_ids if all_usable else index.doc_ids[usable]
         self._matrix = index.matrix if all_usable else index.matrix[usable]
+        source_generation = index.metadata.get("corpus_generation_id", "base")
+        if not isinstance(source_generation, str) or not source_generation:
+            raise EmbeddingStorageError("embedding metadata has an invalid corpus_generation_id")
+        self.embedding_generation_id = source_generation
+        self.covered_doc_ids = frozenset(int(doc_id) for doc_id in self._doc_ids)
 
     def _fetch(self, doc_ids: list[int]) -> dict[int, dict]:
         """Accept the Phase 5 store (list of documents) or a doc_id mapping."""
@@ -54,23 +60,68 @@ class SemanticRetriever:
         return {document["doc_id"]: document for document in found}
 
     def search(self, query: str, limit: int = 10) -> list[SearchResult]:
+        return self.search_with_snapshot(query, limit, None)
+
+    def coverage_for(self, snapshot) -> SemanticCoverage:
+        """Report valid vectors intersected with one selected content generation."""
+        from ..indexing.delta_index import DeltaGenerationSnapshot
+
+        if not isinstance(snapshot, DeltaGenerationSnapshot):
+            raise TypeError("snapshot must be a DeltaGenerationSnapshot")
+        current_ids = frozenset(snapshot.document_store.doc_ids())
+        generation_chain = set()
+        current = snapshot
+        while current is not None:
+            generation_chain.add(current.generation_id)
+            current = current.parent_generation
+        generation_is_compatible = self.embedding_generation_id in generation_chain
+        covered = (
+            self.covered_doc_ids.intersection(current_ids)
+            if generation_is_compatible
+            else frozenset()
+        )
+        return SemanticCoverage(
+            model_name=self._model.name,
+            model_version=self._model.version,
+            dimension=self._model.dimension,
+            embedding_generation_id=self.embedding_generation_id,
+            active_generation_id=snapshot.generation_id,
+            covered_doc_ids=frozenset(covered),
+            pending_doc_ids=frozenset(current_ids.difference(covered)),
+        )
+
+    def search_with_snapshot(self, query: str, limit: int = 10, snapshot=None) -> list[SearchResult]:
         if not isinstance(query, str):
             raise ValueError("query must be a string")
         validate_limit(limit)
         # A query with no keyword tokens is empty here too, as in Phase 5.
         if not self._processor.process(query).tokens or self._doc_ids.size == 0:
             return []
+        documents = self._documents
+        doc_ids = self._doc_ids
+        matrix = self._matrix
+        if snapshot is not None:
+            coverage = self.coverage_for(snapshot)
+            documents = snapshot.document_store
+            usable = [int(doc_id) in coverage.covered_doc_ids for doc_id in self._doc_ids]
+            doc_ids = self._doc_ids[usable]
+            matrix = self._matrix[usable]
+            if doc_ids.size == 0:
+                return []
         vector = unit_vector(self._model.embed_query(prepare_text(query)), self._model.dimension)
         if vector is None:
             return []
-        scores = (self._matrix @ vector).clip(-1.0, 1.0)
+        scores = (matrix @ vector).clip(-1.0, 1.0)
 
         results: list[SearchResult] = []
         checked, wanted = 0, limit
-        while len(results) < limit and checked < self._doc_ids.size:
-            ranked = top_k(self._doc_ids, scores, wanted)
+        while len(results) < limit and checked < doc_ids.size:
+            ranked = top_k(doc_ids, scores, wanted)
             batch = ranked[checked:]
-            found = self._fetch([doc_id for doc_id, _ in batch])
+            found = self._fetch([doc_id for doc_id, _ in batch]) if snapshot is None else {
+                doc_id: document
+                for doc_id, document in documents.get_many([doc_id for doc_id, _ in batch]).items()
+            }
             for doc_id, score in batch:
                 document = found.get(doc_id)
                 if document is None:

@@ -14,6 +14,8 @@ from backend.search_engine.indexing.barrels import (
     BarrelStorage,
 )
 from backend.search_engine.indexing.lexicon import Lexicon
+from backend.search_engine.dynamic_state import DynamicStateStore
+from backend.search_engine.indexing.generation_publication import GenerationPublisher
 from backend.search_engine.query import LexiconLookup, QueryProcessor
 from backend.search_engine.search import (
     CandidateRetriever,
@@ -46,6 +48,7 @@ class SearchResponse(BaseModel):
     query: str
     total: int
     results: list[SearchResultResponse]
+    semantic_coverage: dict | None = None
 
 
 def build_search_service() -> SearchService:
@@ -62,6 +65,9 @@ def build_search_service() -> SearchService:
     )
     barrel_storage = BarrelStorage(barrels_directory)
     document_store = DocumentStore(documents_path)
+    # The publisher reads its active pointer at request time; the cached service
+    # therefore never holds a process-wide generation snapshot.
+    dynamic_state = DynamicStateStore(root)
 
     return SearchService(
         query_processor=QueryProcessor(),
@@ -74,6 +80,7 @@ def build_search_service() -> SearchService:
         barrel_metadata=barrel_metadata,
         document_store=document_store,
         total_documents=document_store.document_count,
+        generation_publisher=GenerationPublisher(dynamic_state),
     )
 
 
@@ -108,17 +115,22 @@ def search(
 
     if mode == "keyword":
         results = search_service.search(q, limit)
+        semantic_coverage = None
     else:
         from backend.app.api.semantic_search import get_semantic_retriever
         from backend.search_engine.semantic.hybrid_search import HybridSearchService
 
         retriever = get_semantic_retriever(request, search_service)
         try:
-            results = HybridSearchService(search_service, retriever).search(q, limit, mode)
+            outcome = HybridSearchService(search_service, retriever).search_with_metadata(q, limit, mode)
+            results = outcome.results
+            semantic_coverage = outcome.semantic_coverage
+            if semantic_coverage is not None and semantic_coverage.get("status") == "ready":
+                semantic_coverage = None
         except ValueError as error:
             raise HTTPException(status_code=400, detail="invalid search request") from error
         except Exception as error:
-            from backend.search_engine.semantic.hybrid_search import SemanticUnavailableError
+            from backend.search_engine.semantic.errors import SemanticUnavailableError
 
             if isinstance(error, SemanticUnavailableError):
                 raise HTTPException(status_code=503, detail="semantic search is not available") from error
@@ -138,4 +150,5 @@ def search(
         query=q,
         total=len(response_results),
         results=response_results,
+        semantic_coverage=semantic_coverage,
     )

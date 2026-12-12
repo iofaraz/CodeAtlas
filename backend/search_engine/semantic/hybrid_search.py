@@ -1,25 +1,31 @@
 """Hybrid ranking (Reciprocal Rank Fusion) on top of the Phase 5 search service."""
 from __future__ import annotations
 
-from typing import Protocol, Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass
+from typing import Any, Protocol, Sequence
 
 from ..search.models import SearchResult
 from .models import SemanticSearchResult
 from .semantic_retriever import validate_limit
+from .errors import SemanticUnavailableError
 
 MODES = ("keyword", "semantic", "hybrid")
-
-
-class SemanticUnavailableError(RuntimeError):
-    """Semantic or hybrid mode was requested without a semantic index."""
 
 
 class Retriever(Protocol):
     def search(self, query: str, limit: int = 10) -> list[SearchResult]: ...
 
 
+@dataclass(frozen=True)
+class HybridSearchOutcome:
+    results: list[SearchResult]
+    semantic_coverage: dict[str, Any] | None = None
+
+
 def reciprocal_rank_fusion(
-    rankings: Sequence[Sequence[SearchResult]], k: int = 60, limit: int = 10
+    rankings: Sequence[Sequence[SearchResult]], k: int = 60, limit: int = 10,
+    *, semantic_result_ids: set[int] | frozenset[int] | None = None,
 ) -> list[SearchResult]:
     """score(d) = sum over rankings containing d of 1 / (k + rank), rank from 1.
 
@@ -47,7 +53,10 @@ def reciprocal_rank_fusion(
             title=first_seen[d].title,
             body=first_seen[d].body,
             tags=first_seen[d].tags,
-            source="hybrid",
+            source=(
+                "hybrid" if semantic_result_ids is None or d in semantic_result_ids
+                else "keyword_only"
+            ),
         )
         for d in ordered
     ]
@@ -76,21 +85,47 @@ class HybridSearchService:
         self._depth = candidate_depth
 
     def search(self, query: str, limit: int = 10, mode: str = "keyword") -> list[SearchResult]:
+        return self.search_with_metadata(query, limit, mode).results
+
+    def search_with_metadata(
+        self, query: str, limit: int = 10, mode: str = "keyword"
+    ) -> HybridSearchOutcome:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         validate_limit(limit)
         if mode == "keyword":
-            return self._keyword.search(query, limit=limit)
+            return HybridSearchOutcome(self._keyword.search(query, limit=limit))
         if self._semantic is None:
             raise SemanticUnavailableError("semantic search is not available")
-        if mode == "semantic":
-            return self._semantic.search(query, limit=limit)
-        depth = max(limit, self._depth)
-        return reciprocal_rank_fusion(
-            [
-                self._keyword.search(query, limit=depth),
-                self._semantic.search(query, limit=depth),
-            ],
-            k=self._rrf_k,
-            limit=limit,
-        )
+        capture = getattr(self._keyword, "capture_generation_snapshot", None)
+        context = capture() if callable(capture) else nullcontext(None)
+        with context as snapshot:
+            depth = limit if mode == "semantic" else max(limit, self._depth)
+            semantic_results = self._semantic_with_snapshot(query, depth, snapshot)
+            coverage_for = getattr(self._semantic, "coverage_for", None)
+            coverage = coverage_for(snapshot) if snapshot is not None and callable(coverage_for) else None
+            coverage_metadata = coverage.as_dict() if coverage is not None else None
+            covered_ids = getattr(coverage, "covered_doc_ids", None)
+            if covered_ids is not None:
+                semantic_results = [
+                    result for result in semantic_results if result.doc_id in covered_ids
+                ]
+            if mode == "semantic":
+                return HybridSearchOutcome(semantic_results, coverage_metadata)
+            keyword_results = self._keyword_with_snapshot(query, depth, snapshot)
+            semantic_ids = {result.doc_id for result in semantic_results}
+            fused = reciprocal_rank_fusion(
+                [keyword_results, semantic_results],
+                k=self._rrf_k,
+                limit=limit,
+                semantic_result_ids=semantic_ids if coverage is not None else None,
+            )
+            return HybridSearchOutcome(fused, coverage_metadata)
+
+    def _semantic_with_snapshot(self, query: str, limit: int, snapshot):
+        method = getattr(self._semantic, "search_with_snapshot", None)
+        return method(query, limit=limit, snapshot=snapshot) if callable(method) else self._semantic.search(query, limit=limit)
+
+    def _keyword_with_snapshot(self, query: str, limit: int, snapshot):
+        method = getattr(self._keyword, "search_with_snapshot", None)
+        return method(query, limit, snapshot) if callable(method) else self._keyword.search(query, limit=limit)

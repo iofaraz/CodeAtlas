@@ -1,13 +1,16 @@
 """Keyword search orchestration for CodeAtlas."""
 
+from contextlib import contextmanager
+
 from ..indexing.barrels import BarrelMetadata, BarrelStorage
-from ..indexing.lexicon import Lexicon
+from ..indexing.delta_lexicon import LexiconReader
 from ..query import LexiconLookup, QueryProcessor
 from .candidate_retriever import CandidateRetriever
 from .document_store import DocumentStore
 from .models import SearchResult
 from .ranker import Ranker
 from .result_hydrator import ResultHydrator
+from ..indexing.generation_publication import GenerationPublisher
 
 
 class SearchService:
@@ -20,11 +23,12 @@ class SearchService:
         candidate_retriever: CandidateRetriever,
         ranker: Ranker,
         result_hydrator: ResultHydrator,
-        lexicon: Lexicon,
+        lexicon: LexiconReader,
         barrel_storage: BarrelStorage,
         barrel_metadata: BarrelMetadata,
         document_store: DocumentStore,
         total_documents: int,
+        generation_publisher: GenerationPublisher | None = None,
     ) -> None:
         """Create a search service from its processing and data dependencies."""
         if isinstance(total_documents, bool) or not isinstance(total_documents, int):
@@ -42,6 +46,7 @@ class SearchService:
         self.barrel_metadata = barrel_metadata
         self.document_store = document_store
         self.total_documents = total_documents
+        self.generation_publisher = generation_publisher
 
     def search(self, query: str, limit: int = 10) -> list[SearchResult]:
         """Run a keyword query and return ranked, hydrated search results."""
@@ -52,32 +57,63 @@ class SearchService:
         if limit <= 0:
             raise ValueError("limit must be a positive integer")
 
+        with self.capture_generation_snapshot() as snapshot:
+            return self.search_with_snapshot(query, limit, snapshot)
+
+    @contextmanager
+    def capture_generation_snapshot(self):
+        """Hold one generation lease for a composed semantic/hybrid request."""
+        if self.generation_publisher is None:
+            yield None
+        else:
+            with self.generation_publisher.capture_snapshot() as snapshot:
+                yield snapshot
+
+    def search_with_snapshot(self, query: str, limit: int, snapshot) -> list[SearchResult]:
+        """Run keyword retrieval using a caller-captured generation, without recapturing."""
+        if not isinstance(query, str):
+            raise TypeError("query must be a string")
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise TypeError("limit must be a positive integer")
+        if limit <= 0:
+            raise ValueError("limit must be a positive integer")
+        return self._search_in_snapshot(query, limit, snapshot)
+
+    def _search_in_snapshot(self, query, limit, snapshot):
         processed_query = self.query_processor.process(query)
         if not processed_query.unique_tokens:
             return []
 
-        query_terms = self.lexicon_lookup.resolve(processed_query, self.lexicon)
+        lexicon = snapshot.combined_lexicon if snapshot is not None else self.lexicon
+        query_terms = self.lexicon_lookup.resolve(processed_query, lexicon)
         if not query_terms:
             return []
 
-        candidates = self.candidate_retriever.retrieve(
-            query_terms,
-            self.barrel_storage,
-            self.barrel_metadata,
-        )
+        if snapshot is None:
+            candidates = self.candidate_retriever.retrieve(
+                query_terms, self.barrel_storage, self.barrel_metadata
+            )
+        else:
+            candidates = self.candidate_retriever.retrieve(
+                query_terms, self.barrel_storage, self.barrel_metadata,
+                snapshot=snapshot,
+            )
         if not candidates:
             return []
 
+        document_count = (
+            snapshot.document_store.document_count
+            if snapshot is not None
+            else self.total_documents
+        )
         ranked_documents = self.ranker.rank(
             candidates,
             query_terms,
-            self.total_documents,
+            document_count,
             limit,
         )
         if not ranked_documents:
             return []
 
-        return self.result_hydrator.hydrate(
-            ranked_documents,
-            self.document_store,
-        )
+        document_store = snapshot.document_store if snapshot is not None else self.document_store
+        return self.result_hydrator.hydrate(ranked_documents, document_store)

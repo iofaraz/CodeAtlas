@@ -2,7 +2,6 @@
 which it only imports from (it does not modify it)."""
 
 import logging
-import os
 from pathlib import Path
 from threading import Lock
 from typing import Literal
@@ -33,22 +32,14 @@ class SemanticSearchResponse(BaseModel):
     mode: str
     total: int
     results: list[SemanticResultResponse]
+    semantic_coverage: dict | None = None
 
 
 def build_semantic_retriever(search_service: SearchService):
-    """Load the semantic index; imported lazily so keyword search never needs it."""
-    from backend.search_engine.semantic.embedding_storage import load_embeddings
-    from backend.search_engine.semantic.lsa_model import load_query_model
-    from backend.search_engine.semantic.semantic_retriever import SemanticRetriever
+    """Build a lazy provider for exact models captured with generation snapshots."""
+    from backend.search_engine.semantic.retriever_provider import SemanticRetrieverProvider
 
-    configured = os.environ.get("CODEATLAS_ROOT")
-    root = (Path(configured).expanduser() if configured else PROJECT_ROOT).resolve()
-    directory = root / "indexes" / "semantic"
-    index = load_embeddings(directory)
-    model = load_query_model(directory, index.metadata, root / "models")
-    return SemanticRetriever(
-        index, model, search_service.query_processor, search_service.document_store
-    )
+    return SemanticRetrieverProvider(search_service)
 
 
 def get_semantic_retriever(request: Request, search_service: SearchService):
@@ -66,7 +57,7 @@ def get_semantic_retriever(request: Request, search_service: SearchService):
     return retriever
 
 
-@router.get("/api/semantic-search", response_model=SemanticSearchResponse)
+@router.get("/api/semantic-search", response_model=SemanticSearchResponse, response_model_exclude_none=True)
 def semantic_search(
     request: Request,
     q: str = Query(..., min_length=1),
@@ -79,7 +70,15 @@ def semantic_search(
     from backend.search_engine.semantic.hybrid_search import HybridSearchService
 
     retriever = get_semantic_retriever(request, search_service)
-    results = HybridSearchService(search_service, retriever).search(q, limit, mode)
+    try:
+        outcome = HybridSearchService(search_service, retriever).search_with_metadata(q, limit, mode)
+    except Exception as error:
+        from backend.search_engine.semantic.errors import SemanticUnavailableError
+
+        if isinstance(error, SemanticUnavailableError):
+            raise HTTPException(status_code=503, detail="semantic search is not available") from error
+        raise
+    results = outcome.results
     items = [
         SemanticResultResponse(
             doc_id=r.doc_id, score=r.score, title=r.title, body=r.body,
@@ -87,4 +86,10 @@ def semantic_search(
         )
         for r in results
     ]
-    return SemanticSearchResponse(query=q, mode=mode, total=len(items), results=items)
+    coverage = outcome.semantic_coverage
+    if coverage is not None and coverage.get("status") == "ready":
+        coverage = None
+    return SemanticSearchResponse(
+        query=q, mode=mode, total=len(items), results=items,
+        semantic_coverage=coverage,
+    )
