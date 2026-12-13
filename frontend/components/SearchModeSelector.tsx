@@ -3,6 +3,7 @@ import type { SearchMode } from "@/types/search";
 const MODES: { value: SearchMode; label: string }[] = [
   { value: "keyword", label: "Keyword" },
   { value: "semantic", label: "Semantic" },
+  { value: "hybrid", label: "Hybrid" },
 ];
 
 interface Props { value: SearchMode; onChange: (mode: SearchMode) => void }

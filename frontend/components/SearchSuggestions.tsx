@@ -10,9 +10,11 @@ interface Props {
   onSelect: (item: string) => void;
   onFill: (item: string) => void;
   fillIcon: ReactNode;
+  status?: string | null;
+  onRetry?: () => void;
 }
 
-export default function SearchSuggestions({ id, items, query, activeIndex, onHover, onSelect, onFill, fillIcon }: Props) {
+export default function SearchSuggestions({ id, items, query, activeIndex, onHover, onSelect, onFill, fillIcon, status, onRetry }: Props) {
   const q = query.trim().toLowerCase();
   return (
     <ul
@@ -21,6 +23,12 @@ export default function SearchSuggestions({ id, items, query, activeIndex, onHov
       aria-label="Suggested searches"
       className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-border bg-page py-1 shadow-sm"
     >
+      {status && (
+        <li role="presentation" className="flex items-center justify-between gap-3 px-4 py-2 text-caption text-secondary">
+          <span>{status}</span>
+          {onRetry && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onRetry} className="text-accent hover:underline">Retry</button>}
+        </li>
+      )}
       {items.map((item, i) => {
         const hasPrefix = q && item.toLowerCase().startsWith(q);
         return (

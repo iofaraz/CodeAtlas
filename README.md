@@ -16,10 +16,11 @@ hybrid retrieval, Trie-based autocomplete, and a FastAPI API.
   the BGE FastEmbed model is optional.
 - Suggests Lexicon terms by prefix, ordered by document frequency and then
   alphabetically.
-- Exposes the API through one FastAPI application.
+- Exposes the API through one FastAPI application and a Next.js frontend. The
+  frontend calls the keyword, semantic, hybrid, and autocomplete endpoints.
 
-There is no frontend in the current repository. Dynamic document ingestion,
-incremental index updates, deployment, semantic relevance evaluation, and
+Dynamic document ingestion is available through the backend API. A browser UI
+for document submission, deployment, semantic relevance evaluation, and
 production performance verification are not implemented or verified.
 
 ## Technology and dependencies
@@ -49,11 +50,12 @@ models/                      optional downloaded BGE model cache
 scripts/                     preprocessing, index-build, and benchmark commands
 tests/                       unit, API, and opt-in real-data integration tests
 docs/                        phase reports, architecture, requirements, and roadmap
+frontend/                    Next.js search interface and FastAPI API adapter
 ```
 
-The frontend described in the roadmap has not been added. Raw dump files,
-processed documents, generated indexes, and model files are local artifacts and
-are ignored by Git; the index `.gitkeep` files preserve empty directories.
+Raw dump files, processed documents, generated indexes, and model files are
+local artifacts and are ignored by Git; the index `.gitkeep` files preserve
+empty directories.
 
 ## Setup and run
 
@@ -71,6 +73,20 @@ With the processed data and keyword indexes available, run the API:
 ```powershell
 backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload
 ```
+
+In a second PowerShell terminal, run the frontend:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend defaults to `http://localhost:8000` for the API. Set
+`NEXT_PUBLIC_API_BASE_URL` in `frontend/.env.local` to override it. The API
+allows the local frontend origins by default; set `CODEATLAS_CORS_ORIGINS` to a
+comma-separated list of trusted origins for another environment. Do not use
+`*` for production origins.
 
 The app uses the repository root by default. Set `CODEATLAS_ROOT` to use another
 directory containing the expected `data/processed` and `indexes` paths. Search
@@ -126,6 +142,13 @@ The response is `{"query": "...", "suggestions": [...]}`. Invalid parameters
 return 422, service load failures return 503, and unexpected lookup errors
 return 500 with generic details.
 
+Single-document submission is available through `POST /api/documents` for a
+structured JSON object and `POST /api/documents/text` for a JSON envelope with
+`title` and `text`. Both accept optional tags, metadata, and an
+`idempotency_key`; see the Phase 8 dynamic-content contract for validation,
+limits, retries, and response fields. The frontend sends JSON requests only; it
+does not use multipart uploads.
+
 The API also provides `/` and `/health`. Interactive API documentation is
 available at `/docs` while the server is running.
 
@@ -137,8 +160,8 @@ Run the repository suite from the root:
 backend\.venv\Scripts\python.exe -m pytest -q
 ```
 
-The latest reported result is **791 passed, 7 skipped**. The three API test
-modules passed (**32 passed**). The seven skips are opt-in full-data integration
+The latest backend suite result is **964 passed, 7 skipped**. The seven skips
+are opt-in full-data integration
 tests; enable them with `CODEATLAS_RUN_INTEGRATION=1` when the generated corpus
 and indexes are available. Deterministic tests do not establish pretrained
 model quality, real-corpus semantic API integration, or production performance.

@@ -3,59 +3,73 @@
 import { useCallback, useEffect, useState } from "react";
 import LandingPage from "./LandingPage";
 import SearchPage from "./SearchPage";
-import { getAllTags, searchQuestions } from "@/lib/search";
-import type { SearchFilters, SearchMode, SearchResponse, SortKey } from "@/types/search";
-
-const PAGE_SIZE = 6;
-const DEFAULT_FILTERS: SearchFilters = { tags: [], accepted: "any" };
+import DocumentSubmission from "./DocumentSubmission";
+import { ApiRequestError, searchQuestions } from "@/lib/api";
+import type { SearchMode, SearchResponse } from "@/types/search";
 
 /** Owns all search state; renders Landing (no query yet) or Results. */
 export default function SearchApp() {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState<string | null>(null);
   const [mode, setMode] = useState<SearchMode>("keyword");
-  const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS);
-  const [sort, setSort] = useState<SortKey>("relevance");
-  const [page, setPage] = useState(1);
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [allTags, setAllTags] = useState<string[]>([]);
-
-  useEffect(() => { getAllTags().then(setAllTags); }, []);
+  const [error, setError] = useState<string | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [showSubmission, setShowSubmission] = useState(false);
 
   useEffect(() => {
     if (query === null) return;
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
-    searchQuestions({ query, mode, filters, sort, page, pageSize: PAGE_SIZE }).then((r) => {
-      if (!cancelled) { setResponse(r); setLoading(false); }
+    setError(null);
+    searchQuestions({ query, mode, limit: 10 }, controller.signal).then((r) => {
+      setResponse(r);
+    }).catch((reason: unknown) => {
+      if (reason instanceof Error && reason.name === "AbortError") return;
+      setError(reason instanceof ApiRequestError ? reason.message : "Search failed. Please try again.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
     });
-    return () => { cancelled = true; };
-  }, [query, mode, filters, sort, page]);
+    return () => controller.abort();
+  }, [query, mode, attempt]);
 
   const submit = useCallback((q: string) => {
     const trimmed = q.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setInputError("Enter a search query before searching.");
+      return;
+    }
+    setInputError(null);
     setInput(trimmed);
     setQuery(trimmed);
-    setPage(1);
   }, []);
 
-  const resetFilters = () => { setFilters(DEFAULT_FILTERS); setSort("relevance"); setPage(1); };
-  const goHome = () => { setQuery(null); setResponse(null); setInput(""); resetFilters(); };
-  const changePage = (p: number) => { setPage(p); window.scrollTo({ top: 0 }); };
+  const goHome = () => { setQuery(null); setResponse(null); setError(null); setInputError(null); setInput(""); };
+  const searchSubmittedTitle = (submittedTitle: string) => {
+    setInput(submittedTitle);
+    setQuery(submittedTitle);
+    setError(null);
+    setInputError(null);
+    setAttempt((current) => current + 1);
+    setShowSubmission(false);
+  };
+
+  if (showSubmission) {
+    return <DocumentSubmission onBack={() => setShowSubmission(false)} onSearchSubmitted={searchSubmittedTitle} />;
+  }
 
   if (query === null) {
-    return <LandingPage input={input} onInputChange={setInput} onSubmit={submit} mode={mode} onModeChange={setMode} />;
+    return <LandingPage input={input} onInputChange={(value) => { setInput(value); setInputError(null); }} onSubmit={submit} mode={mode} onModeChange={setMode} error={inputError} onSubmitDocument={() => setShowSubmission(true)} />;
   }
   return (
     <SearchPage
-      input={input} onInputChange={setInput} onSubmit={submit} onHome={goHome}
-      query={query} mode={mode} onModeChange={(m) => { setMode(m); setPage(1); }}
-      filters={filters} onFiltersChange={(f) => { setFilters(f); setPage(1); }}
-      sort={sort} onSortChange={(s) => { setSort(s); setPage(1); }}
-      allTags={allTags} response={response} loading={loading}
-      onPageChange={changePage} onResetFilters={resetFilters}
+      input={input} onInputChange={(value) => { setInput(value); setInputError(null); }} onSubmit={submit} onHome={goHome}
+      query={query} mode={mode} onModeChange={setMode}
+      response={response} loading={loading} error={error} inputError={inputError}
+      onRetry={() => setAttempt((current) => current + 1)}
+      onSubmitDocument={() => setShowSubmission(true)}
     />
   );
 }

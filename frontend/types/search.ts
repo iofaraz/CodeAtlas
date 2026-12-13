@@ -1,42 +1,25 @@
-export type SearchMode = "keyword" | "semantic";
-export type SortKey = "relevance" | "votes" | "views" | "newest";
-export type AcceptedFilter = "any" | "accepted" | "unaccepted";
+export type SearchMode = "keyword" | "semantic" | "hybrid";
 
-export interface SearchQuestion {
+export interface SearchResult {
   id: string;
   title: string;
   excerpt: string;
   tags: string[];
-  votes: number;
-  views: number;
-  /** ISO date (YYYY-MM-DD) */
-  createdAt: string;
-  hasAcceptedAnswer: boolean;
-}
-
-/** A question as returned by the search service (adds a 0–1 relevance score). */
-export interface SearchResult extends SearchQuestion {
+  /** Backend relevance value; its scale depends on the selected mode. */
   relevanceScore: number;
-}
-
-export interface SearchFilters {
-  tags: string[];
-  accepted: AcceptedFilter;
+  source?: string;
 }
 
 export interface SearchParams {
   query: string;
   mode: SearchMode;
-  filters: SearchFilters;
-  sort: SortKey;
-  page: number; // 1-based
-  pageSize: number;
+  limit?: number;
 }
 
 export interface SearchResponse {
-  results: SearchResult[];
+  query: string;
+  mode: SearchMode;
   total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
+  results: SearchResult[];
+  semanticCoverage?: Record<string, unknown>;
 }

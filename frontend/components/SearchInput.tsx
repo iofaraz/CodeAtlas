@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpLeft, Search, X } from "lucide-react";
-import { getSuggestions } from "@/lib/search";
+import { ApiRequestError, getSuggestions } from "@/lib/api";
 import SearchSuggestions from "./SearchSuggestions";
 
 interface Props {
@@ -16,20 +16,33 @@ export default function SearchInput({ value, onChange, onSubmit, className = "" 
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<string[]>([]);
   const [active, setActive] = useState(-1);
+  const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [suggestionAttempt, setSuggestionAttempt] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const uid = useId();
   const listId = `${uid}-list`;
-  const visible = open && items.length > 0;
+  const visible = open && (items.length > 0 || suggestionsLoading || suggestionError !== null);
 
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
-    getSuggestions(value).then((r) => {
-      if (!cancelled) { setItems(r); setActive(-1); }
+    const controller = new AbortController();
+    setItems([]);
+    setActive(-1);
+    setSuggestionsLoading(true);
+    setSuggestionError(null);
+    getSuggestions(value, 5, controller.signal).then((r) => {
+      setItems(r); setActive(-1);
+    }).catch((reason: unknown) => {
+      if (reason instanceof Error && reason.name === "AbortError") return;
+      setItems([]);
+      setSuggestionError(reason instanceof ApiRequestError ? reason.message : "Suggestions are unavailable.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setSuggestionsLoading(false);
     });
-    return () => { cancelled = true; };
-  }, [value, open]);
+    return () => controller.abort();
+  }, [value, open, suggestionAttempt]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -47,6 +60,7 @@ export default function SearchInput({ value, onChange, onSubmit, className = "" 
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!items.length) return;
       if (!visible) { setOpen(true); return; }
       e.preventDefault();
       const dir = e.key === "ArrowDown" ? 1 : -1;
@@ -105,6 +119,8 @@ export default function SearchInput({ value, onChange, onSubmit, className = "" 
           items={items}
           query={value}
           activeIndex={active}
+          status={suggestionsLoading ? "Loading suggestions…" : suggestionError}
+          onRetry={suggestionError ? () => setSuggestionAttempt((current) => current + 1) : undefined}
           onHover={setActive}
           onSelect={commit}
           onFill={(s) => { onChange(s); inputRef.current?.focus(); }}
