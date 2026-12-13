@@ -2,7 +2,11 @@
 
 ## 1. Current data flow
 
-This document describes the current backend behavior. The source XML is preprocessed into JSONL documents, then used to build file-based indexes and semantic embeddings. The API consumes those generated artifacts; it does not accept new documents for incremental indexing.
+This document describes the current backend behavior. Source XML is
+preprocessed into JSONL documents, then used to build file-based indexes and
+semantic embeddings. The API consumes those artifacts and also accepts
+individual dynamic document submissions, which are published in delta
+generations.
 
 ```text
 Posts.xml → XML extraction → HTML cleanup → shared tokenizer → processed documents
@@ -10,6 +14,8 @@ Posts.xml → XML extraction → HTML cleanup → shared tokenizer → processed
                                                         └→ document embeddings → semantic retrieval
 Lexicon → Trie → autocomplete
 Keyword and semantic retrieval → optional hybrid fusion → FastAPI response
+Document JSON/text → validation and durable allocation → delta generation
+             → SQLite active-generation publication → search/autocomplete snapshot
 ```
 
 ## 2. Preprocessing and indexes
@@ -22,7 +28,10 @@ The preprocessing script reads `data/raw/Posts.xml` and writes the processed doc
 
 Semantic mode represents the query using the matching embedding model and searches the semantic index. Hybrid mode combines keyword and semantic results using Reciprocal Rank Fusion. These modes share the `/api/search` route; `/api/semantic-search` is also mounted for semantic and hybrid requests. Semantic resources load lazily and are cached. If they are unavailable, semantic requests fail with a generic unavailable response; keyword mode remains usable.
 
-The backend exposes results directly through FastAPI. A Next.js frontend is planned but is not present in the current repository. Metadata signals such as community score and views are not included in the current ranking.
+The Next.js frontend calls the FastAPI search and autocomplete routes and
+provides structured JSON and plain-text document submission. Search results
+render only metadata supplied by the API; keyword ranking does not use
+community score or views.
 
 ## 4. Autocomplete flow
 
@@ -36,6 +45,13 @@ An empty or multi-token normalized prefix returns no suggestions. The API builds
 
 The embedding build script defaults to LSA. BGE/FastEmbed is optional and downloading its model requires an explicit command-line option. Model and semantic-index initialization occurs on the first semantic or hybrid request and is cached. Pretrained-model behavior against real data, retrieval quality, and production performance remain unverified.
 
-## 6. Future flows
+## 6. Dynamic publication and remaining work
 
-Dynamic document addition, concurrent index updates, frontend rendering, and deployment are roadmap items and are not current data paths. No incremental-ingestion guarantee or measured response-time target is claimed.
+The two submission routes are `POST /api/documents` and
+`POST /api/documents/text`. A submission reserves ID/term state in SQLite,
+builds immutable delta artifacts, validates them, and publishes by switching
+the active generation pointer. Search and autocomplete readers capture a
+generation snapshot. Semantic coverage for newly added documents remains
+pending until a compatible full-corpus LSA refresh is published. The frontend
+and generation-aware backend behavior are implemented; browser acceptance,
+deployment, and the 1,000-submission latency target remain unverified.

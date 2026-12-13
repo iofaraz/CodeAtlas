@@ -2,7 +2,9 @@
 
 ## Current implementation
 
-This document records the implemented system as of the current cleanup. CodeAtlas is a Python backend that indexes and searches Computer Science Stack Exchange questions. There is no frontend or dynamic document-ingestion interface in the repository.
+CodeAtlas is a Python/FastAPI backend with a Next.js browser frontend. The
+backend indexes and searches Computer Science Stack Exchange questions and
+supports individual dynamic document submissions.
 
 | Area | Current implementation |
 |---|---|
@@ -12,15 +14,27 @@ This document records the implemented system as of the current cleanup. CodeAtla
 | Semantic search | LSA by default; optional BGE/FastEmbed runtime and semantic/hybrid retrieval |
 | Autocomplete | In-memory Trie populated from the Phase 3 Lexicon |
 | API | One FastAPI application in `backend/app/main.py` |
-| UI and ingestion | Not implemented |
+| Dynamic ingestion | Structured JSON and plain-text JSON envelope; SQLite-backed ID/idempotency state and immutable delta generations |
+| UI | Next.js search, API-backed autocomplete, and document submission |
 
-The current processed document contract and index formats are described in [Indexing Data Contract](indexing-data-contract.md). The project roadmap describes later planned phases; planned work is not part of the current application unless stated here.
+The current processed document contract and index formats are described in
+[Indexing Data Contract](indexing-data-contract.md). The [Phase 8 contract](../phases/phase-08-dynamic-content-contract.md)
+and [Phase 9 integration report](../phases/phase-09-frontend-integration.md)
+describe ingestion and frontend behavior.
 
 ## API and resource lifecycle
 
-The application exposes `/`, `/health`, `/api/search`, `/api/semantic-search`, and `/api/autocomplete`. The `/api/search` endpoint defaults to keyword mode and also accepts semantic and hybrid modes. The separate semantic route remains available. Keyword, semantic, and autocomplete routers are registered once in the existing app.
+The application exposes `/`, `/health`, `/api/search`, `/api/semantic-search`,
+`/api/autocomplete`, `/api/documents`, and `/api/documents/text`. The `/api/search`
+endpoint defaults to keyword mode and also accepts semantic and hybrid modes.
+The frontend sends those search requests and autocomplete requests to the
+backend, and sends submissions as JSON (no multipart upload).
 
-Search, autocomplete, and semantic resources are initialized lazily and cached in application state. Semantic-resource failures return a generic unavailable response for semantic requests; keyword requests do not initialize or depend on semantic resources.
+Search, autocomplete, and semantic resources are initialized lazily and cached
+in application state. Semantic-resource failures return a generic unavailable
+response for semantic requests; keyword requests do not initialize or depend
+on semantic resources. Submission publication state is persisted under the
+configured data root.
 
 Keyword results contain document ID, score, title, body, and tags. Semantic and hybrid results identify their source. Search does not currently rank using view count, score, creation date, or term positions. See the Phase 5 and Phase 6 reports for exact behavior and validation.
 
@@ -34,8 +48,13 @@ Lexicon → Trie → autocomplete
 Search services → FastAPI routes
 ```
 
-The optional BGE embedding build requires explicit download permission and model assets. LSA is the default embedding build method. No claim is made here about pretrained-model quality, real-corpus semantic API integration, or production performance; those remain unverified.
+The optional BGE embedding build requires explicit download permission and
+model assets. LSA is the default embedding build method. No claim is made here
+about pretrained-model quality, browser acceptance, or production performance;
+those remain unverified.
 
 ## Project targets and planned work
 
-The roadmap includes latency, memory, dynamic-ingestion, frontend, and deployment targets. These are targets, not measured outcomes. Dynamic indexing, a Next.js interface, deployment, and performance verification remain future work.
+Dynamic indexing and the Next.js interface are implemented. The roadmap's
+latency, memory, and Phase 8 1,000-insertion targets are not measured outcomes;
+browser acceptance and deployment also remain incomplete.

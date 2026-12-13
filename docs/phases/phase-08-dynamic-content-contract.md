@@ -1,12 +1,24 @@
 # Phase 8 — Dynamic Insertion Data Contract
 
-**Status: Contract decisions plus verified implementation notes.** Sections labeled proposed are design targets; the verification record at the end describes code and tests present in this repository. Do not treat an unverified guarantee as a deployment guarantee.
+**Status: Implemented and backend-tested.** This document preserves the original
+design contract and adds the implementation record in Section 11. Statements
+in earlier sections labeled proposed are historical design language; Section
+11 and the API implementation are authoritative for current behavior. The
+performance target remains unverified and this contract is not a deployment
+guarantee.
 
 ## 1. Scope and existing behavior
 
-The existing preprocessing path converts Stack Exchange question rows to a `Document`, cleans HTML, tokenizes title/body, normalizes tags and writes a JSONL record. Serialized records have `doc_id`, `title`, `body`, `tags`, source metadata (`score`, `view_count`, `creation_date`, `accepted_answer_id`), token and normalized-text fields, and length counts. The XML path uses its positive source post ID as `doc_id`.
+At the time this contract was drafted, the existing preprocessing path converted
+Stack Exchange question rows to a `Document`, cleaned HTML, tokenized
+title/body, normalized tags and wrote a JSONL record. Serialized records have
+`doc_id`, `title`, `body`, `tags`, source metadata (`score`, `view_count`,
+`creation_date`, `accepted_answer_id`), token and normalized-text fields, and
+length counts. The XML path uses its positive source post ID as `doc_id`.
 
-Existing index artifacts are built from the complete corpus. Lexicon IDs are assigned in sorted vocabulary order during a full build; the data contract requires that assigned IDs do not silently change. `InvertedIndex` has in-memory insertion helpers, but the Lexicon and Forward Index lack coordinated insertion, and barrel generation replaces a complete generated set. Search services and autocomplete/semantic resources are lazily loaded and cached. No insertion API, durable ID allocator, cross-index transaction, or dynamic visibility guarantee exists today.
+The preimplementation baseline had no coordinated insertion API or durable ID
+allocator. Current submission behavior, including the limits of its guarantees,
+is recorded in Section 11.
 
 The existing full document JSONL schema remains the canonical stored-document shape. The client-facing requests below are intentionally smaller: derived and internal fields are server-owned.
 
@@ -268,7 +280,11 @@ Deferred work: compaction/base barrel regeneration, cleanup of retired generatio
 
 Measure time by stage (validation, dedupe/ID, preprocessing, durable artifact write, cross-index validation, SQLite publication, read-after-write) and include bytes and term counts. Benchmark cold and warm processes, maximum-size documents, concurrent inserts/searches, storage errors and retries. The repository does not currently demonstrate this latency; it is a proposed acceptance target, not an established result.
 
-## 9. Unresolved decisions before implementation
+## 9. Decisions that were open during contract drafting
+
+This list preserves design history. The implemented choices are described in
+Section 11; the one-minute insertion target remains open as a performance
+acceptance item, not as an implementation question.
 
 1. Which compatible LSA refresh cadence and operational trigger should move semantic visibility from pending to ready?
 2. Should `/api/search?mode=hybrid` return keyword-only new results with explicit provenance, or omit new documents until LSA refresh? The contract requires clear pending coverage and forbids semantic attribution either way.
@@ -360,8 +376,8 @@ failures are logged by category. Operators should preserve server logs when
 retrying/recovering; detailed filesystem or model errors are not sent to
 clients.
 
-Verified in this workspace: the complete backend test suite passed 961 tests
-with 7 skips, and process-level tests passed for concurrent distinct and
+At the time this Phase 8 acceptance record was written, the complete backend
+test suite passed 961 tests with 7 skips, and process-level tests passed for concurrent distinct and
 identical submissions, shared-term reservations, ID burn after process exit,
 and a child process exiting immediately after content artifact promotion.
 Recovery validated and resumed that promoted-but-invisible generation.
@@ -396,7 +412,9 @@ are listed and cause a nonzero exit; the 1,000-submission target is reported
 as passed only when at least 1,000 measured submissions succeed, none fail,
 all pass both visibility checks, and end-to-end visibility p99 is at or below
 60 seconds. No completed benchmark result is currently recorded, so the
-60-second performance target remains unverified. SQLite backup/restore has
+60-second performance target remains unverified. The root README records a
+later full-suite result of 964 passed and 7 skipped; the roadmap labels older
+791/7 counts as historical. These are results from separate runs. SQLite backup/restore has
 guidance but no automated
 backup/restore acceptance test. These are remaining verification limits, not
 guarantees.

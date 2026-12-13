@@ -28,9 +28,9 @@ that every required feature is implemented and tested.
 | FR-13 | Dynamic document addition | 8 | Ingestion tests |
 | FR-14 | JSON input | 8 | JSON ingestion tests |
 | FR-15 | Plain-text input | 8 | Text ingestion tests |
-| FR-16 | Manual document input | 8 | UI submission tests |
-| FR-17 | Non-blocking index updates | 8 | Concurrent search tests |
-| FR-18 | Professional frontend | 9 | UI and integration tests |
+| FR-16 | Manual document input | 8/9 | Submission API and adapter tests; browser acceptance unverified |
+| FR-17 | Non-blocking index updates | 8 | Generation/snapshot and concurrency tests |
+| FR-18 | Professional frontend | 9 | Frontend build/type/lint and API adapter tests; browser acceptance unverified |
 
 ## 3. Performance Requirements
 
@@ -90,18 +90,23 @@ Phase 2 verification:
 | Search and ranking | Implemented and deterministically tested; metadata ranking and quality evaluation remain pending |
 | Semantic search | Implemented and deterministically tested; real pretrained model, real-data integration, and quality remain unverified |
 | Autocomplete | Implemented and deterministically tested; real-Lexicon performance remains unverified |
-| Dynamic content addition | Not Started |
-| Frontend | Not Started |
+| Dynamic content addition | Implemented and deterministically/API tested; performance target unverified |
+| Frontend | Implemented and API integrated; browser acceptance unverified |
 | Performance verification | In progress; project latency and memory targets remain unverified |
 | Deployment | Not Started |
 
 Only requirements that have been implemented and
 verified should be marked Complete.
 
-The latest reported full repository suite is **791 passed, 7 skipped**; the
-three API modules reported **32 passed**. The skips are opt-in real-data
-integration tests. Deterministic tests do not verify pretrained-model quality,
-real-corpus semantic API operation, or production performance.
+The latest full-suite result recorded in the root README is **964 passed, 7
+skipped**. The Phase 8 contract records an earlier **961 passed, 7 skipped**
+run, and older Phase 6/7 notes record **791 passed, 7 skipped**. These are
+historical results from different runs, not a single run. The skips are
+opt-in real-data integration tests. Deterministic tests do not verify
+pretrained-model quality, browser acceptance, or production performance. The
+frontend adapter suite has 9 tests; the focused backend submission/API/CORS run
+has 19 tests. See the frontend integration phase report for the recorded
+checks and their limits.
 
 ## 8. Phase 3 Full-Dataset Verification
 

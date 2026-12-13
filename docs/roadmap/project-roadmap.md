@@ -167,8 +167,8 @@ The current indexes store field-specific term frequencies, not token
 positions. Forward Index build and load retain the complete structure in
 memory; no Forward-only peak RAM measurement is recorded. The measured Inverted
 run working set is a separate observation and does not establish the project's
-general RAM targets. Search, ranking, and positional retrieval remain
-unimplemented.
+general RAM targets. Search and ranking were implemented in later phases;
+positional retrieval remains unimplemented.
 
 **Official Milestone:** 29 November 2026.
 
@@ -196,6 +196,10 @@ partitions to improve index access and memory efficiency.
 - Documents are partitioned correctly.
 - Queries retrieve results across relevant barrels.
 - Unnecessary barrels are not loaded.
+
+**Phase Status:** Implemented and tested. Barrel metadata and storage are used
+by keyword retrieval. Full-corpus build measurements are historical and do not
+establish current production performance.
 
 **Official Milestone:** 6 December 2026.
 
@@ -278,6 +282,12 @@ enter search terms.
 
 ### Phase 8 — Dynamic Content Addition
 
+**Phase Status:** Implemented. Structured JSON and plain-text JSON-envelope
+submission, durable allocation, idempotency, duplicate handling, delta
+generation publication, and recovery are implemented and covered by backend
+tests. Browser submission UI is part of Phase 9. The 1,000-insertion p99
+performance target remains unverified.
+
 **Objective:** Allow new documents to be added without
 rebuilding the entire search engine.
 
@@ -305,6 +315,11 @@ rebuilding the entire search engine.
 - Indexing a new document completes within one minute.
 
 ### Phase 9 — Frontend Development and Integration
+
+**Phase Status:** Implemented. The Next.js UI is connected to the FastAPI
+keyword, semantic, hybrid, autocomplete, and document-submission APIs. Manual
+browser acceptance remains unverified; see
+`docs/phases/phase-09-frontend-integration.md`.
 
 **Objective:** Build a professional user interface and
 connect it to the search engine backend.
@@ -460,18 +475,21 @@ functionality.
 | Phase 5 — Search and Ranking | Complete (keyword-search scope) |
 | Phase 6 — Semantic Search | Implemented and deterministically tested; real pretrained-model and real-data integration unverified |
 | Phase 7 — Autocomplete | Implemented and deterministically tested; real-Lexicon performance unverified |
-| Phase 8 — Dynamic Content | Not Started |
-| Phase 9 — Frontend | Not Started |
-| Phase 10 — Testing | In progress; deterministic suite verified, performance and real-model evaluation remain |
+| Phase 8 — Dynamic Content | Implemented and deterministically/API tested; 1,000-insertion performance target unverified |
+| Phase 9 — Frontend | Implemented and API integrated; browser acceptance unverified |
+| Phase 10 — Testing | In progress; deterministic suite recorded, real-model quality and performance targets remain |
 | Phase 11 — Deployment | Not Started |
 
 ## 8. Final Objective
 
-The table above describes current implementation status. Phase 6 and Phase 7
-are wired into the backend, but passing deterministic tests does not establish
-real-model quality or production performance. No frontend, dynamic document
-addition, or deployment is present. The latest reported full suite result is
-791 passed and 7 skipped; the skipped tests are opt-in real-data integrations.
+The table above describes current implementation status. Deterministic tests do
+not establish real-model quality, browser acceptance, or production
+performance. The latest full-suite result recorded in the root README is 964
+passed and 7 skipped. The Phase 8 contract records an earlier 961 passed and 7
+skipped run; older Phase 6/7 records report 791 passed and 7 skipped. The
+skipped tests are opt-in real-data integrations. Phase 9 browser acceptance,
+the Phase 8 1,000-insertion benchmark, and Phase 11 deployment remain
+unverified/not complete.
 
 The final objective is to deliver CodeAtlas as a working,
 efficient and documented technical knowledge search engine

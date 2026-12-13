@@ -1,7 +1,32 @@
 import type { SearchMode, SearchParams, SearchResponse, SearchResult } from "@/types/search";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8000";
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
+export function resolveApiBaseUrl(configured: string | undefined): string {
+  if (configured === undefined) return DEFAULT_API_BASE_URL;
+  const value = configured.trim();
+  if (!value) throw new Error("NEXT_PUBLIC_API_BASE_URL must not be empty.");
+
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("NEXT_PUBLIC_API_BASE_URL must be an absolute HTTP(S) API origin.");
+  }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.pathname !== "" && parsed.pathname !== "/") ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error("NEXT_PUBLIC_API_BASE_URL must be an HTTP(S) origin without credentials, path, query, or fragment.");
+  }
+  return parsed.origin;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(process.env.NEXT_PUBLIC_API_BASE_URL);
 
 export class ApiRequestError extends Error {
   readonly status?: number;

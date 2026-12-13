@@ -1,13 +1,12 @@
 """Keyword search API route and its application-scoped dependency."""
 
-import os
-from pathlib import Path
 from threading import Lock
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from backend.config import configured_data_root
 from backend.search_engine.indexing.barrels import (
     DEFAULT_METADATA_FILENAME,
     BarrelMetadata,
@@ -26,7 +25,6 @@ from backend.search_engine.search import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _SEARCH_SERVICE_LOCK = Lock()
 router = APIRouter()
 
@@ -53,9 +51,7 @@ class SearchResponse(BaseModel):
 
 def build_search_service() -> SearchService:
     """Load configured index data and construct the search dependencies."""
-    configured_root = os.environ.get("CODEATLAS_ROOT")
-    root = Path(configured_root).expanduser() if configured_root else PROJECT_ROOT
-    root = root.resolve()
+    root = configured_data_root()
 
     documents_path = root / "data" / "processed" / "documents.jsonl"
     barrels_directory = root / "indexes" / "barrels"

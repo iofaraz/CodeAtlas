@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Literal
 
+from backend.config import configured_data_root
+
 from .indexing.lexicon import Lexicon
 from .preprocessing.normalizer import normalize_text
 from .preprocessing.submission import PreparedSubmission
@@ -32,7 +34,6 @@ SCHEMA_VERSION = 1
 CONTENT_FINGERPRINT_VERSION = 1
 REQUEST_FINGERPRINT_VERSION = 1
 DEFAULT_BUSY_TIMEOUT_MS = 5000
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class DynamicStateError(RuntimeError):
@@ -102,8 +103,7 @@ def resolve_data_root(data_root: str | os.PathLike[str] | None = None) -> Path:
     if data_root is not None:
         value = Path(data_root).expanduser()
     else:
-        configured = os.environ.get("CODEATLAS_ROOT")
-        value = Path(configured).expanduser() if configured else PROJECT_ROOT
+        value = configured_data_root()
     return value.resolve()
 
 

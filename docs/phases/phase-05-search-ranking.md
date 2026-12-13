@@ -202,12 +202,16 @@ $env:CODEATLAS_RUN_INTEGRATION = "1"
 With `CODEATLAS_RUN_INTEGRATION` unset, the integration tests are skipped
 without loading the generated data.
 
-Latest reported verification:
+Historical verification recorded when the Phase 5 report was prepared:
 
 - Phase 5 search, ranking, and API tests: **144 passed**.
 - Complete repository suite: **791 passed, 7 skipped**.
 - The three API test modules together: **32 passed**.
 - `git diff --check`: passed.
+
+Later repository records report separate full-suite runs of 961 passed, 7
+skipped (Phase 8 acceptance) and 964 passed, 7 skipped (root README). Do not
+interpret the older 791/7 result above as the current suite result.
 
 The seven skips are opt-in real-data integration tests. Real pretrained-model
 behavior, real-corpus semantic API integration, semantic quality, and

@@ -55,7 +55,7 @@ Relevant implementation files are under `backend/search_engine/autocomplete/`; t
 
 ## 6. Testing and verification
 
-Focused autocomplete and API tests use temporary files and deterministic inputs. The latest reported repository result is **791 passed, 7 skipped**; the three API test modules reported **32 passed**. The skips are opt-in real-data integration tests. No real-Lexicon performance result is claimed.
+Focused autocomplete and API tests use temporary files and deterministic inputs. The historical full-suite result recorded when this phase report was prepared is **791 passed, 7 skipped**; the three API test modules then reported **32 passed**. The root README records a later full-suite run of 964 passed and 7 skipped, and the Phase 8 acceptance record documents an intervening 961/7 run. These are separate historical results. The skips are opt-in real-data integration tests. No real-Lexicon performance result is claimed.
 
 The historical synthetic benchmark figures below are retained from an earlier environment and do not verify the current implementation or project performance targets.
 
@@ -66,7 +66,7 @@ The historical synthetic benchmark figures below are retained from an earlier en
 | Build plus first cache | 5.52 s |
 | Query latency, 5,000 random prefixes | mean 0.0026 ms, p99 0.0053 ms, max 0.118 ms |
 
-The previously referenced `scripts/benchmark_autocomplete.py` is not present in the repository, so those measurements are not reproducible with that command. Re-measurement against the real Lexicon on the project machine is still needed before making a latency claim.
+Those historical measurements are not reproducible from a benchmark command in this repository. Re-measurement against the real Lexicon on the project machine is still needed before making a latency claim.
 
 ## 7. Limitations
 

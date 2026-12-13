@@ -32,6 +32,15 @@ Keyword candidate retrieval uses OR semantics. The current ranker uses weighted 
 
 Generated index files live under `indexes/` and are local build artifacts. JSONL schemas, ordering rules, and validation contracts are recorded in [Indexing Data Contract](indexing-data-contract.md). Phase reports record historical full-corpus measurements; those measurements are not guarantees of current performance or memory use.
 
-## Not implemented
+## Dynamic generations and remaining work
 
-Posting compression, positional search, incremental index updates, concurrent rebuilds, and dynamic document addition are future work. The original project targets for latency and memory have not been verified by the deterministic test suite.
+Dynamic document addition is implemented separately from the immutable base
+indexes. A submission adds delta artifacts for its document and newly reserved
+terms, validates a complete generation, then changes the active-generation
+pointer in SQLite. The base Lexicon and base index files are not rewritten.
+Reader snapshots combine base and published delta data. See the Phase 8
+contract for ID/term allocation, idempotency, recovery, and persistence rules.
+
+Posting compression and positional search are not implemented. Concurrent
+full rebuild publication is not claimed. The original latency and memory
+targets, including the 1,000-insertion Phase 8 target, have not been verified.

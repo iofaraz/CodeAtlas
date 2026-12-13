@@ -5,6 +5,7 @@ import {
   classifySubmissionError,
   getSuggestions,
   mapSearchResponse,
+  resolveApiBaseUrl,
   searchQuestions,
   SubmissionApiError,
   submitStructuredDocument,
@@ -28,6 +29,15 @@ test("maps backend results without inventing unsupported metadata", () => {
   assert.equal("votes" in mapped.results[0], false);
   assert.equal("views" in mapped.results[0], false);
   assert.equal("createdAt" in mapped.results[0], false);
+});
+
+test("uses the local API default and rejects empty or malformed API origins", () => {
+  assert.equal(resolveApiBaseUrl(undefined), "http://localhost:8000");
+  assert.equal(resolveApiBaseUrl(" https://api.example/ "), "https://api.example");
+  assert.throws(() => resolveApiBaseUrl("  "), /must not be empty/);
+  assert.throws(() => resolveApiBaseUrl("/api"), /absolute HTTP\(S\) API origin/);
+  assert.throws(() => resolveApiBaseUrl("https://user:pass@api.example"), /without credentials/);
+  assert.throws(() => resolveApiBaseUrl("https://api.example/v1"), /without credentials, path/);
 });
 
 test("rejects malformed search payloads", () => {
