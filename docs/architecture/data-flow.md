@@ -47,7 +47,7 @@ debounce is 40 ms; request latency still depends on the running environment.
 
 ## 5. Semantic artifacts
 
-The embedding build script defaults to LSA. BGE/FastEmbed is optional and downloading its model requires an explicit command-line option. The configured semantic model/index is loaded during startup and cached. Pretrained-model behavior against real data, retrieval quality, and production performance remain unverified.
+The embedding build script builds corpus-fitted LSA artifacts. The configured semantic model/index is loaded during startup and cached. Retrieval quality and production performance remain unverified.
 
 ## 6. Dynamic publication and remaining work
 

@@ -19,7 +19,7 @@ from scipy.sparse.linalg import svds
 from ..query.query_processor import QueryProcessor
 from .document_embeddings import prepare_document_text
 from .document_store import iter_documents
-from .embedding_model import EmbeddingModel, FastEmbedModel, ModelUnavailableError
+from .embedding_model import EmbeddingModel, ModelUnavailableError
 
 LSA_NAME = "codeatlas/lsa-tfidf-svd"
 LSA_FILE = "lsa_model.npz"
@@ -141,7 +141,10 @@ class LsaModel:
 def load_query_model(
     index_directory: str | Path, metadata: dict, cache_dir: str | Path | None = None
 ) -> EmbeddingModel:
-    """Return the model that built the index described by ``metadata``."""
+    """Return the LSA model that built the index described by ``metadata``."""
+    del cache_dir
     if metadata.get("model_name") == LSA_NAME:
         return LsaModel.load(index_directory)
-    return FastEmbedModel(cache_dir=cache_dir)
+    raise ModelUnavailableError(
+        f"unsupported semantic model {metadata.get('model_name')!r}; only {LSA_NAME!r} is supported"
+    )

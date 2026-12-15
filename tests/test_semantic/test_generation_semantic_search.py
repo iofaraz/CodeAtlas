@@ -367,3 +367,125 @@ def test_failed_lsa_refresh_cleans_staging_and_does_not_publish(tmp_path):
     assert not list(output.parent.glob(".failed.building-*"))
     assert publisher.active_generation_id() == "base"
 
+
+def test_dynamic_submission_updates_semantic_and_hybrid_search(tmp_path):
+    from backend.search_engine.indexing.barrels import BarrelGenerator, BarrelMetadata, BarrelStorage
+    from backend.search_engine.indexing.delta_index import DeltaIndexBuilder
+    from backend.search_engine.indexing.forward_index import ForwardIndex
+    from backend.search_engine.indexing.inverted_index import InvertedIndex
+    from backend.search_engine.indexing.lexicon import Lexicon
+    from backend.search_engine.query import LexiconLookup
+    from backend.search_engine.search import (
+        CandidateRetriever,
+        DocumentStore,
+        Ranker,
+        ResultHydrator,
+        SearchService,
+    )
+    from backend.search_engine.semantic.document_embeddings import build_document_embeddings
+    from backend.search_engine.semantic.retriever_provider import SemanticRetrieverProvider
+    from backend.search_engine.submission_service import DocumentSubmissionService
+
+    root = tmp_path / "root"
+    docs, doc_path = _root(root, count=4)
+    semantic_dir = root / "indexes" / "semantic"
+    model = LsaModel.fit(doc_path, dimension=2, min_df=1, max_terms=100)
+    model.save(semantic_dir)
+    build_document_embeddings(doc_path, semantic_dir, model)
+
+    state = DynamicStateStore(root)
+    publisher = GenerationPublisher(state)
+    submission_service = DocumentSubmissionService(state, publisher, builder=DeltaIndexBuilder())
+
+    lexicon = Lexicon.load(root)
+    forward = ForwardIndex.build(docs, lexicon)
+    inverted = InvertedIndex()
+    inverted.build_from_forward_records(
+        {"doc_id": doc_id, "terms": [entry.to_dict() for entry in entries]}
+        for doc_id, entries in forward.iter_documents()
+    )
+    inverted_path = inverted.save(root / "indexes" / "inverted")
+    barrels_dir = root / "indexes" / "barrels"
+    BarrelGenerator(inverted_path, barrels_dir, barrel_capacity=100).generate()
+    search_service = SearchService(
+        query_processor=QueryProcessor(),
+        lexicon_lookup=LexiconLookup(),
+        candidate_retriever=CandidateRetriever(),
+        ranker=Ranker(),
+        result_hydrator=ResultHydrator(),
+        lexicon=lexicon,
+        barrel_storage=BarrelStorage(barrels_dir),
+        barrel_metadata=BarrelMetadata.load(barrels_dir / "barrel_metadata.json"),
+        document_store=DocumentStore(doc_path),
+        total_documents=len(docs),
+        generation_publisher=publisher,
+    )
+    provider = SemanticRetrieverProvider(search_service)
+    hybrid = HybridSearchService(search_service, provider)
+
+    # Submit a new document reusing terms in the existing LSA vocabulary ("alpha", "beta")
+    # plus a distinctive keyword ("quasar").
+    outcome = submission_service.submit(
+        {
+            "title": "Alpha beta quasar",
+            "text": "Detailed guide about alpha and beta with quasar.",
+            "tags": ["algorithms"],
+            "idempotency_key": "sem-dyn-1",
+        },
+        mode="text",
+    )
+    assert outcome.status_code == 201
+    new_doc_id = outcome.body["doc_id"]
+    assert outcome.body["search_visibility"]["keyword"] == "ready"
+    assert outcome.body["search_visibility"]["semantic"] == "ready"
+    assert outcome.body["search_visibility"]["hybrid"] == "ready"
+
+    # Keyword search finds both existing and newly submitted documents.
+    kw_new = hybrid.search("quasar", limit=10, mode="keyword")
+    assert [r.doc_id for r in kw_new] == [new_doc_id]
+    kw_existing = hybrid.search("alpha", limit=10, mode="keyword")
+    assert 1 in [r.doc_id for r in kw_existing]
+
+    # Semantic search covers and retrieves the new document alongside existing ones.
+    sem_outcome = hybrid.search_with_metadata("alpha beta", limit=10, mode="semantic")
+    assert new_doc_id in [r.doc_id for r in sem_outcome.results]
+    assert 1 in [r.doc_id for r in sem_outcome.results]
+    assert sem_outcome.semantic_coverage["status"] == "ready"
+    assert sem_outcome.semantic_coverage["pending_document_count"] == 0
+
+    # Hybrid search retrieves the new document too.
+    hyb_results = hybrid.search("alpha quasar", limit=10, mode="hybrid")
+    assert new_doc_id in [r.doc_id for r in hyb_results]
+
+
+def test_corrupt_semantic_model_blocks_submission_without_corrupting_active_generation(tmp_path):
+    from backend.search_engine.indexing.delta_index import DeltaIndexBuilder
+    from backend.search_engine.submission_service import (
+        DocumentSubmissionService,
+        SubmissionIndexingError,
+    )
+    from backend.search_engine.semantic.document_embeddings import build_document_embeddings
+
+    root = tmp_path / "root"
+    _docs, doc_path = _root(root, count=3)
+    semantic_dir = root / "indexes" / "semantic"
+    model = LsaModel.fit(doc_path, dimension=2, min_df=1, max_terms=100)
+    model.save(semantic_dir)
+    build_document_embeddings(doc_path, semantic_dir, model)
+    (semantic_dir / "lsa_model.npz").write_bytes(b"corrupt")
+
+    state = DynamicStateStore(root)
+    publisher = GenerationPublisher(state)
+    submission_service = DocumentSubmissionService(state, publisher, builder=DeltaIndexBuilder())
+
+    with pytest.raises(SubmissionIndexingError):
+        submission_service.submit(
+            {
+                "title": "Broken semantic",
+                "text": "Should fail safely without publishing.",
+                "idempotency_key": "sem-fail-1",
+            },
+            mode="text",
+        )
+    assert publisher.active_generation_id() == "base"
+

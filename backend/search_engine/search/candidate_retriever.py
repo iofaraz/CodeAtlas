@@ -35,6 +35,7 @@ class CandidateRetriever:
         metadata: BarrelMetadata,
         *,
         snapshot: DeltaGenerationSnapshot | None = None,
+        require_all_terms: bool = True,
     ) -> list[CandidateDocument]:
         """Return ordered candidate documents and their matching postings."""
         if not isinstance(query_terms, list):
@@ -95,6 +96,7 @@ class CandidateRetriever:
                 for posting in record["postings"]:
                     add_posting(term_id, posting)
 
+        required_term_count = len(term_ids)
         return [
             CandidateDocument(
                 doc_id=doc_id,
@@ -104,4 +106,5 @@ class CandidateRetriever:
                 ],
             )
             for doc_id in sorted(document_matches)
+            if not require_all_terms or len(document_matches[doc_id]) == required_term_count
         ]

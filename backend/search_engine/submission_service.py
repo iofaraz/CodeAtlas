@@ -247,6 +247,10 @@ class DocumentSubmissionService:
                         generation_id=generation_id,
                         output_staging_directory=staging,
                     )
+                    # Fail before content publication when the active LSA
+                    # artifact is corrupt; publication itself remains
+                    # semantically pending until the new artifact is committed.
+                    self._precheck_semantic_model(document)
                     published = self.publisher.publish(
                         staged,
                         operation_id=operation.operation_id,
@@ -254,6 +258,11 @@ class DocumentSubmissionService:
                         response_metadata=self._response_metadata(),
                         worker_lease_id=worker_lease_id,
                     )
+                    if self._publish_incremental_semantic():
+                        self.state.update_published_operation_response(
+                            operation.operation_id,
+                            self._response_metadata(semantic_ready=True),
+                        )
                     return published.generation_id
                 except ValueError as error:
                     message = str(error).lower()
@@ -290,8 +299,67 @@ class DocumentSubmissionService:
             failure_category="stale_parent_rebase_limit",
         )
 
+    def _precheck_semantic_model(self, document: dict) -> bool:
+        from .semantic.document_embeddings import prepare_document_text
+        from .semantic.lsa_model import LsaModel
+        from .semantic.refresh import resolve_active_semantic_directory
+
+        semantic_source = resolve_active_semantic_directory(self.publisher)
+        if semantic_source is None:
+            return False
+        model = LsaModel.load(semantic_source)
+        text = prepare_document_text(document)
+        if text:
+            model.embed_documents([text])
+        return True
+
+    def _publish_incremental_semantic(self) -> bool:
+        from .indexing.generation_publication import StaleSemanticSourceError
+        from .semantic.refresh import (
+            SemanticRefreshError,
+            build_incremental_lsa_update,
+            resolve_active_semantic_directory,
+        )
+
+        if resolve_active_semantic_directory(self.publisher) is None:
+            return False
+        for _attempt in range(self.max_rebases):
+            semantic_staging = (
+                self.state.data_root / "state" / "staging" / f"semantic-{uuid.uuid4().hex}"
+            )
+            try:
+                manifest = build_incremental_lsa_update(self.publisher, semantic_staging)
+                if manifest is None:
+                    return False
+                self.publisher.publish_semantic_refresh(semantic_staging)
+                return True
+            except (StaleSemanticSourceError, SemanticRefreshError) as error:
+                if semantic_staging.exists():
+                    shutil.rmtree(semantic_staging, ignore_errors=True)
+                if "advanced" in str(error).lower() or isinstance(error, StaleSemanticSourceError):
+                    continue
+                logger.exception("incremental semantic publication failed")
+                return False
+            except Exception:
+                if semantic_staging.exists():
+                    shutil.rmtree(semantic_staging, ignore_errors=True)
+                logger.exception("incremental semantic publication failed")
+                return False
+        return False
+
     @staticmethod
-    def _response_metadata() -> dict:
+    def _response_metadata(*, semantic_ready: bool = False) -> dict:
+        if semantic_ready:
+            return {
+                "duplicate": False,
+                "search_visibility": {
+                    "keyword": "ready",
+                    "autocomplete": "ready",
+                    "semantic": "ready",
+                    "hybrid": "ready",
+                },
+                "semantic_refresh": {"status": "ready"},
+            }
         return {
             "duplicate": False,
             "search_visibility": {

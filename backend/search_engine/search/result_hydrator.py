@@ -101,6 +101,8 @@ class ResultHydrator:
                     title=title,
                     body=body,
                     tags=list(tags),
+                    source_url=document.get("source_url"),
+                    author_display_name=document.get("author_display_name"),
                 )
             )
         return results

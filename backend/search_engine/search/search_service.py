@@ -103,7 +103,7 @@ class SearchService:
 
         lexicon = snapshot.combined_lexicon if snapshot is not None else self.lexicon
         query_terms = self.lexicon_lookup.resolve(processed_query, lexicon)
-        if not query_terms:
+        if not query_terms or len(query_terms) < len(processed_query.unique_tokens):
             return SearchPageResult([], 0)
 
         if snapshot is None:

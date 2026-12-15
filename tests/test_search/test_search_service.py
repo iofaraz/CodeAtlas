@@ -139,6 +139,117 @@ def test_unknown_query_terms_skip_retrieval_and_later_stages():
     dependencies["result_hydrator"].hydrate.assert_not_called()
 
 
+def test_partial_unknown_query_term_skips_retrieval_for_all_terms_match():
+    dependencies = make_dependencies()
+    dependencies["query_processor"].process.return_value = ProcessedQuery(
+        "alpha unknown", ["alpha", "unknown"], ["alpha", "unknown"]
+    )
+    dependencies["lexicon_lookup"].resolve.return_value = [QueryTerm("alpha", 1, 2)]
+    service, _ = make_service(dependencies)
+
+    assert service.search("alpha unknown") == []
+    dependencies["candidate_retriever"].retrieve.assert_not_called()
+    dependencies["ranker"].rank.assert_not_called()
+    dependencies["result_hydrator"].hydrate.assert_not_called()
+
+
+def test_multiword_and_single_word_keyword_search_with_normalization(tmp_path):
+    from backend.search_engine.indexing.barrels import (
+        BarrelGenerator,
+        BarrelMetadata,
+        BarrelStorage,
+    )
+    from backend.search_engine.indexing.forward_index import ForwardIndex
+    from backend.search_engine.indexing.inverted_index import InvertedIndex
+    from backend.search_engine.indexing.lexicon import Lexicon
+    from backend.search_engine.preprocessing.pipeline import (
+        document_to_dict,
+        process_row,
+    )
+    from backend.search_engine.query import LexiconLookup, QueryProcessor
+    from backend.search_engine.search import (
+        CandidateRetriever,
+        DocumentStore,
+        Ranker,
+        ResultHydrator,
+    )
+
+    raw_docs = [
+        {
+            "doc_id": 1,
+            "title": "Graph shortest path",
+            "body": "Dijkstra algorithm on weighted graph",
+            "tags": ["graphs"],
+        },
+        {
+            "doc_id": 2,
+            "title": "Graph shortest path with priority queue",
+            "body": "Dijkstra algorithm using binary heap and weighted graph",
+            "tags": ["graphs", "algorithms"],
+        },
+        {
+            "doc_id": 3,
+            "title": "Dijkstra algorithm in weighted graph",
+            "body": "Shortest path in graph with priority queue and heap",
+            "tags": ["graphs"],
+        },
+    ]
+    processed = [
+        document_to_dict(
+            process_row(
+                {
+                    "Id": str(doc["doc_id"]),
+                    "PostTypeId": "1",
+                    "Title": doc["title"],
+                    "Body": doc["body"],
+                    "Tags": "".join(f"<{tag}>" for tag in doc["tags"]),
+                }
+            )
+        )
+        for doc in raw_docs
+    ]
+    docs_path = tmp_path / "documents.jsonl"
+    docs_path.write_text(
+        "\n".join(__import__("json").dumps(d) for d in processed) + "\n",
+        encoding="utf-8",
+    )
+    lexicon = Lexicon.build(processed)
+    forward = ForwardIndex.build(processed, lexicon)
+    inverted = InvertedIndex()
+    inverted.build_from_forward_records(
+        {"doc_id": doc_id, "terms": [entry.to_dict() for entry in entries]}
+        for doc_id, entries in forward.iter_documents()
+    )
+    inverted_path = inverted.save(tmp_path / "inverted")
+    barrels_dir = tmp_path / "barrels"
+    BarrelGenerator(inverted_path, barrels_dir, barrel_capacity=100).generate()
+
+    service = SearchService(
+        query_processor=QueryProcessor(),
+        lexicon_lookup=LexiconLookup(),
+        candidate_retriever=CandidateRetriever(),
+        ranker=Ranker(),
+        result_hydrator=ResultHydrator(),
+        lexicon=lexicon,
+        barrel_storage=BarrelStorage(barrels_dir),
+        barrel_metadata=BarrelMetadata.load(barrels_dir / "barrel_metadata.json"),
+        document_store=DocumentStore(docs_path),
+        total_documents=len(processed),
+    )
+
+    # 4-term query: doc 1 has only 3 of the 4 terms (missing "heap"), docs 2 and 3 have all 4.
+    four_term_results = service.search("GRAPH shortest PATH heap", limit=10)
+    assert {r.doc_id for r in four_term_results} == {2, 3}
+    assert four_term_results[0].score >= four_term_results[1].score
+
+    # Missing term excludes everything.
+    assert service.search("graph shortest path nonexistentterm", limit=10) == []
+
+    # Single-word search still returns all matching docs.
+    single_term_results = service.search("graph", limit=10)
+    assert {r.doc_id for r in single_term_results} == {1, 2, 3}
+
+
 def test_no_candidates_skips_ranking_and_hydration():
     dependencies = make_dependencies()
     dependencies["query_processor"].process.return_value = ProcessedQuery(

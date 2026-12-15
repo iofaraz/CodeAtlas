@@ -150,6 +150,8 @@ class SemanticRetriever:
                         body=document.get("body", ""),
                         tags=list(document.get("tags", [])),
                         source="semantic",
+                        source_url=document.get("source_url"),
+                        author_display_name=document.get("author_display_name"),
                     )
                 )
                 if len(results) == offset + limit:

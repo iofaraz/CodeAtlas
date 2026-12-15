@@ -55,5 +55,13 @@ class JsonlDocumentStore:
             for doc_id in doc_ids:
                 if doc_id in self._offsets:
                     handle.seek(self._offsets[doc_id])
-                    found[doc_id] = json.loads(handle.readline())
+                    document = json.loads(handle.readline())
+                    # Older processed corpora predate attribution fields, but
+                    # every base record is a Computer Science Stack Exchange
+                    # question, so its canonical URL is recoverable from Id.
+                    document.setdefault(
+                        "source_url",
+                        f"https://cs.stackexchange.com/questions/{doc_id}",
+                    )
+                    found[doc_id] = document
         return found

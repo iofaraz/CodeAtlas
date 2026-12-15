@@ -56,9 +56,13 @@ def test_mixed_case_and_whitespace_normalized(service, prefix):
     assert service.suggest(prefix, 1) == ["binary-tree"]
 
 
-@pytest.mark.parametrize("prefix", ["", "   ", "zzz", "binary tree", "\t"])
+@pytest.mark.parametrize("prefix", ["", "   ", "zzz", "\t"])
 def test_empty_unknown_and_multiword_prefix(service, prefix):
     assert service.suggest(prefix) == []
+
+
+def test_multiword_prefix_completes_final_token(service):
+    assert service.suggest("binary tr") == ["binary tree"]
 
 
 def test_uses_injected_normalizer(tmp_path):

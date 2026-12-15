@@ -6,7 +6,7 @@
 
 ## 1. Objective and current behavior
 
-Semantic mode retrieves by embedding similarity. Hybrid mode combines keyword and semantic rankings using Reciprocal Rank Fusion (RRF). The embedding build script defaults to corpus-fitted LSA. BGE through FastEmbed is an optional build/runtime choice and its model files are not downloaded by ordinary requests.
+Semantic mode retrieves by embedding similarity using corpus-fitted LSA. Hybrid mode combines keyword and semantic rankings using Reciprocal Rank Fusion (RRF).
 
 ```text
 Documents → text preparation → selected embedding model → semantic index
@@ -28,24 +28,17 @@ The existing FastAPI app mounts `/api/search` and `/api/semantic-search` once. `
 
 The semantic router imports model and index loaders only when a semantic request first needs them. It loads the semantic index and matching query model, builds the retriever, and caches it in application state. Loading failures return generic HTTP 503 responses. Keyword mode uses the shared keyword service and does not initialize semantic resources.
 
-Semantic runtime requirements are at `docs/requirements/requirements-semantic.txt`. The default LSA path uses NumPy and SciPy. FastEmbed is needed only for the optional BGE model. The BGE build command requires explicit `--download` to fetch its model; no model download is performed as part of the documented deterministic test run.
+Semantic runtime requirements are at `docs/requirements/requirements-semantic.txt` (NumPy and SciPy).
 
 ## 4. Data and implementation files
 
-Semantic implementation is under `backend/search_engine/semantic/`. The build utility is `scripts/build_document_embeddings.py`; it accepts `documents` as its input path, defaults to `--method lsa`, and can select `--method bge`. Embedding storage and metadata live under the configured `indexes/semantic` directory. The API uses the Phase 5 document store for result hydration.
+Semantic implementation is under `backend/search_engine/semantic/`. The build utility is `scripts/build_document_embeddings.py`; it accepts `documents` as its input path and builds corpus-fitted LSA embeddings. Embedding storage and metadata live under the configured `indexes/semantic` directory. The API uses the Phase 5 document store for result hydration.
 
-The semantic requirements file lists NumPy and SciPy, used by the default LSA
-path (and already present in `requirements-test.txt`). The optional BGE path
-also needs FastEmbed. Install it separately if it is not already installed:
-
-```powershell
-backend\.venv\Scripts\python.exe -m pip install fastembed==0.9.1
-```
-
-For the optional BGE build, use the script's explicit `--download` option only when downloading model assets is intended. Do not run a full-corpus build as part of the deterministic test workflow.
+The semantic requirements file lists NumPy and SciPy, used by LSA
+(and already present in `requirements-test.txt`).
 
 ## 5. Verification and limitations
 
 Semantic unit tests use deterministic test embeddings and isolated temporary artifacts. The historical full-suite result recorded when this phase report was prepared was **791 passed, 7 skipped**, including **32 passed** across the three API test modules. The skips are opt-in real-data integration tests. Later full-suite runs are recorded in the requirements audit and traceability matrix. Deterministic tests do not establish semantic relevance.
 
-The BGE/FastEmbed alternative remains optional and its model assets are not part of the configured live run. Human relevance evaluation, end-to-end load testing, and memory behavior above 100,000 documents remain unverified. See the requirements audit for this machine's LSA API and memory measurements.
+Human relevance evaluation, end-to-end load testing, and memory behavior above 100,000 documents remain unverified. See the requirements audit for this machine's LSA API and memory measurements.

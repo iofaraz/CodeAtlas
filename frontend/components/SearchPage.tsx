@@ -62,6 +62,9 @@ export default function SearchPage(p: Props) {
                 {p.response.semanticCoverage && <span className="ml-2">(semantic coverage: {typeof coverageStatus === "string" ? coverageStatus : "metadata available"})</span>}
               </p>
               <SearchResultsList results={p.response.results} query={p.query} busy={false} />
+              <p className="mt-6 text-caption text-tertiary">
+                Content originates from Computer Science Stack Exchange and is used under the applicable CC BY-SA license.
+              </p>
               {p.response.total > p.pageSize && (
                 <Pagination
                   page={p.page}

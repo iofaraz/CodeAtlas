@@ -10,8 +10,8 @@ supports individual dynamic document submissions.
 |---|---|
 | Preprocessing | `lxml` XML parsing, HTML cleanup, and the shared regex tokenizer |
 | Indexing | File-based Lexicon, Forward Index, Inverted Index, and barrels |
-| Keyword search | OR candidate retrieval and weighted title/body/tag TF-IDF ranking |
-| Semantic search | LSA by default; optional BGE/FastEmbed runtime and semantic/hybrid retrieval |
+| Keyword search | All-query-term candidate retrieval and weighted title/body/tag TF-IDF ranking |
+| Semantic search | Corpus-fitted LSA embeddings and semantic/hybrid retrieval |
 | Autocomplete | In-memory Trie populated from the Phase 3 Lexicon |
 | API | One FastAPI application in `backend/app/main.py` |
 | Dynamic ingestion | Structured JSON and plain-text JSON envelope; SQLite-backed ID/idempotency state and immutable delta generations |
@@ -53,9 +53,8 @@ Lexicon → Trie → autocomplete
 Search services → FastAPI routes
 ```
 
-The optional BGE embedding build requires explicit download permission and
-model assets. LSA is the default embedding build method. No claim is made here
-about pretrained-model quality, browser acceptance, or production performance;
+LSA is the supported semantic embedding method. No claim is made here
+about human-evaluated retrieval quality, browser acceptance, or production performance;
 those remain unverified.
 
 ## Project targets and planned work

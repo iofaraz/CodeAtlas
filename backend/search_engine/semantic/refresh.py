@@ -9,10 +9,22 @@ import shutil
 import uuid
 from pathlib import Path
 
+import numpy as np
+
 from ..indexing.generation_publication import GenerationPublisher
-from .document_embeddings import build_document_embeddings, prepare_document_text
-from .embedding_storage import load_embeddings
-from .lsa_model import LsaModel
+from .document_embeddings import (
+    TEXT_PREPARATION,
+    build_document_embeddings,
+    prepare_document_text,
+)
+from .embedding_storage import (
+    EMBEDDINGS_FILE,
+    FORMAT_VERSION,
+    METADATA_FILE,
+    load_embeddings,
+)
+from .lsa_model import LSA_FILE, LsaModel
+from .similarity import unit_vector
 
 
 class SemanticRefreshError(RuntimeError):
@@ -148,6 +160,166 @@ def build_lsa_refresh(
             "dimension": loaded_model.dimension,
             "source_document_count": len(expected_ids),
             "embedding_count": embedding_count,
+            "artifacts": artifacts,
+        }
+        _atomic_json(temporary / "semantic-refresh.json", manifest)
+        os.replace(temporary, output)
+        return manifest
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+
+
+def resolve_active_semantic_directory(publisher: GenerationPublisher) -> Path | None:
+    """Return the active semantic artifact directory if configured, else None."""
+    reference = publisher.active_semantic_reference()
+    root = publisher.store.data_root
+    if reference is not None:
+        base_directory = (root / reference.artifact_path).resolve()
+        if root not in base_directory.parents and base_directory != root:
+            raise SemanticRefreshError("active semantic artifact path escapes data root")
+        nested = base_directory / "semantic"
+        return nested if nested.is_dir() else base_directory
+    base_semantic = root / "indexes" / "semantic"
+    if (base_semantic / METADATA_FILE).is_file():
+        return base_semantic
+    return None
+
+
+def build_incremental_lsa_update(
+    publisher: GenerationPublisher,
+    output_directory: str | os.PathLike[str],
+) -> dict | None:
+    """Extend the active LSA embeddings for newly published documents without refitting."""
+    if not isinstance(publisher, GenerationPublisher):
+        raise TypeError("publisher must be a GenerationPublisher")
+    semantic_source = resolve_active_semantic_directory(publisher)
+    if semantic_source is None:
+        return None
+    output = Path(output_directory).expanduser().resolve()
+    if output.exists():
+        raise FileExistsError(f"semantic refresh output already exists: {output}")
+    root = publisher.store.data_root
+    if output == root / "indexes" / "semantic" or (root / "indexes" / "semantic") in output.parents:
+        raise SemanticRefreshError("refresh output cannot replace active semantic artifacts")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(f".{output.name}.building-{uuid.uuid4().hex}")
+    temporary.mkdir()
+    try:
+        semantic_directory = temporary / "semantic"
+        semantic_directory.mkdir()
+        model = LsaModel.load(semantic_source)
+        existing_index = load_embeddings(semantic_source)
+        if (
+            model.name != existing_index.metadata["model_name"]
+            or model.version != existing_index.metadata["model_version"]
+            or model.dimension != existing_index.metadata["dimension"]
+        ):
+            raise SemanticRefreshError("active LSA model and embedding metadata are incompatible")
+
+        with publisher.capture_snapshot() as snapshot:
+            corpus_generation_id = snapshot.generation_id
+            source_ids = sorted(int(doc_id) for doc_id in snapshot.document_store.doc_ids())
+            if not source_ids:
+                raise SemanticRefreshError("published corpus is empty")
+            existing_ids = {int(doc_id) for doc_id in existing_index.doc_ids}
+            missing_ids = [doc_id for doc_id in source_ids if doc_id not in existing_ids]
+            missing_docs = snapshot.document_store.get_many(missing_ids) if missing_ids else {}
+
+        if publisher.active_generation_id() != corpus_generation_id:
+            raise SemanticRefreshError(
+                "active content generation advanced during incremental LSA update; discard and rebuild"
+            )
+
+        new_records: list[tuple[int, np.ndarray]] = []
+        excluded_new_ids: set[int] = set()
+        for doc_id in missing_ids:
+            document = missing_docs.get(doc_id)
+            if document is None:
+                raise SemanticRefreshError(f"published document {doc_id} missing from document store")
+            text = prepare_document_text(document)
+            if not text:
+                excluded_new_ids.add(doc_id)
+                continue
+            vector = np.asarray(model.embed_documents([text])[0], dtype=np.float32)
+            unit_vector(vector, model.dimension)
+            new_records.append((doc_id, vector))
+
+        shutil.copy2(semantic_source / LSA_FILE, semantic_directory / LSA_FILE)
+
+        source_set = set(source_ids)
+        digest = hashlib.sha256()
+        written_count = 0
+        embeddings_target = semantic_directory / EMBEDDINGS_FILE
+        with (
+            (semantic_source / EMBEDDINGS_FILE).open("rb") as source_handle,
+            embeddings_target.open("wb") as target_handle,
+        ):
+            for raw_line in source_handle:
+                if not raw_line.strip():
+                    continue
+                digest.update(raw_line)
+                target_handle.write(raw_line)
+                written_count += 1
+            for doc_id, vector in new_records:
+                line = (json.dumps({"doc_id": doc_id, "vector": vector.tolist()}) + "\n").encode("utf-8")
+                digest.update(line)
+                target_handle.write(line)
+                written_count += 1
+
+        embedding_metadata = {
+            "text_preparation": existing_index.metadata.get("text_preparation", TEXT_PREPARATION),
+            "corpus_generation_id": corpus_generation_id,
+            "format_version": FORMAT_VERSION,
+            "model_name": model.name,
+            "model_version": model.version,
+            "dimension": model.dimension,
+            "count": written_count,
+            "sha256": digest.hexdigest(),
+        }
+        _atomic_json(semantic_directory / METADATA_FILE, embedding_metadata)
+
+        valid_ids = {
+            int(doc_id)
+            for doc_id, vector in zip(existing_index.doc_ids, existing_index.matrix)
+            if bool(vector.any())
+        }
+        for doc_id, vector in new_records:
+            if bool(vector.any()):
+                valid_ids.add(doc_id)
+        embedding_ids = existing_ids | {doc_id for doc_id, _ in new_records}
+        excluded_ids = sorted(source_set - embedding_ids)
+        _atomic_json(
+            semantic_directory / "semantic_coverage.json",
+            {
+                "format": "codeatlas-semantic-coverage",
+                "version": 1,
+                "corpus_generation_id": corpus_generation_id,
+                "model_name": model.name,
+                "model_version": model.version,
+                "dimension": model.dimension,
+                "source_document_ids": source_ids,
+                "embedding_document_ids": sorted(embedding_ids),
+                "excluded_document_ids": excluded_ids,
+                "valid_vector_document_ids": sorted(valid_ids & source_set),
+                "pending_document_ids": sorted(source_set - (valid_ids & source_set)),
+            },
+        )
+
+        artifacts = {}
+        for path in sorted(semantic_directory.iterdir(), key=lambda item: item.name):
+            if path.is_file():
+                artifacts[path.name] = {"size": path.stat().st_size, "sha256": _sha256(path)}
+        manifest = {
+            "format": "codeatlas-lsa-refresh",
+            "version": 1,
+            "publication_status": "pending",
+            "corpus_generation_id": corpus_generation_id,
+            "model_name": model.name,
+            "model_version": model.version,
+            "dimension": model.dimension,
+            "source_document_count": len(source_ids),
+            "embedding_count": written_count,
             "artifacts": artifacts,
         }
         _atomic_json(temporary / "semantic-refresh.json", manifest)

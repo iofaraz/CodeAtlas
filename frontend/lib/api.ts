@@ -128,6 +128,8 @@ export function mapSearchResponse(payload: unknown, mode: SearchMode): SearchRes
       excerpt: item.body,
       tags: item.tags,
       ...(typeof item.source === "string" ? { source: item.source } : {}),
+      ...(typeof item.source_url === "string" ? { sourceUrl: item.source_url } : {}),
+      ...(typeof item.author_display_name === "string" ? { authorDisplayName: item.author_display_name } : {}),
     };
   });
   if ((payload.total as number) < results.length) {

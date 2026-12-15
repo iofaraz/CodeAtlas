@@ -96,21 +96,56 @@ def test_multiple_query_terms_aggregate_for_same_document(retriever, metadata):
     ]
 
 
-def test_multiple_query_terms_can_match_different_documents(retriever, metadata):
+def test_multiple_query_terms_require_all_terms_by_default(retriever, metadata):
     candidates, _ = retrieve(
         retriever,
         [term(1), term(2)],
         {
             0: [
-                record(1, posting(4, title_tf=1)),
-                record(2, posting(9, body_tf=2)),
+                record(1, posting(4, title_tf=1), posting(7, title_tf=1)),
+                record(2, posting(7, body_tf=1), posting(9, body_tf=2)),
             ]
         },
         metadata,
     )
 
+    assert [candidate.doc_id for candidate in candidates] == [7]
+    assert [match.term_id for match in candidates[0].matches] == [1, 2]
+
+
+def test_four_term_query_excludes_three_term_document(retriever, metadata):
+    storage = FakeStorage(
+        {
+            0: [
+                record(1, posting(10, body_tf=1), posting(20, body_tf=1)),
+                record(2, posting(10, body_tf=1), posting(20, body_tf=1)),
+                record(3, posting(10, body_tf=1), posting(20, body_tf=1)),
+                record(4, posting(20, body_tf=1)),
+            ]
+        }
+    )
+    candidates = retriever.retrieve(
+        [term(1), term(2), term(3), term(4)], storage, metadata
+    )
+
+    assert [candidate.doc_id for candidate in candidates] == [20]
+    assert [match.term_id for match in candidates[0].matches] == [1, 2, 3, 4]
+
+
+def test_or_retrieval_is_available_when_require_all_terms_is_false(retriever, metadata):
+    storage = FakeStorage(
+        {
+            0: [
+                record(1, posting(4, title_tf=1)),
+                record(2, posting(9, body_tf=2)),
+            ]
+        }
+    )
+    candidates = retriever.retrieve(
+        [term(1), term(2)], storage, metadata, require_all_terms=False
+    )
+
     assert [candidate.doc_id for candidate in candidates] == [4, 9]
-    assert [candidate.matches[0].term_id for candidate in candidates] == [1, 2]
 
 
 def test_terms_sharing_a_barrel_are_loaded_in_one_call(retriever, metadata):
@@ -159,17 +194,16 @@ def test_candidates_and_matches_are_sorted(retriever, metadata):
         [term(8), term(2), term(5)],
         {
             0: [
-                record(8, posting(9)),
-                record(5, posting(9)),
-                record(2, posting(9)),
-                record(8, posting(2)),
+                record(8, posting(9), posting(2)),
+                record(5, posting(9), posting(2)),
+                record(2, posting(9), posting(2)),
             ]
         },
         metadata,
     )
 
     assert [candidate.doc_id for candidate in candidates] == [2, 9]
-    assert [match.term_id for match in candidates[0].matches] == [8]
+    assert [match.term_id for match in candidates[0].matches] == [2, 5, 8]
     assert [match.term_id for match in candidates[1].matches] == [2, 5, 8]
 
 

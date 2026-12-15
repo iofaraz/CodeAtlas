@@ -12,6 +12,8 @@ class SearchResult:
     title: str
     body: str
     tags: list[str]
+    source_url: str | None = None
+    author_display_name: str | None = None
 
 
 @dataclass

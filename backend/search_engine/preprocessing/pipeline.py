@@ -83,6 +83,8 @@ def _process_cleaned_row(
         view_count=parse_optional_int(row.get("ViewCount")) or 0,
         creation_date=row.get("CreationDate"),
         accepted_answer_id=parse_optional_int(row.get("AcceptedAnswerId")),
+        source_url=row.get("Link") or None,
+        author_display_name=row.get("OwnerDisplayName") or None,
     )
 
 
@@ -96,6 +98,8 @@ def _build_document(
     view_count: int = 0,
     creation_date: str | None = None,
     accepted_answer_id: int | None = None,
+    source_url: str | None = None,
+    author_display_name: str | None = None,
 ) -> Document:
     """Build a canonical Document after content cleaning and tag extraction."""
     title_tokens = tokenize(title)
@@ -111,6 +115,8 @@ def _build_document(
         view_count=view_count,
         creation_date=creation_date,
         accepted_answer_id=accepted_answer_id,
+        source_url=source_url,
+        author_display_name=author_display_name,
         title_tokens=title_tokens,
         body_tokens=body_tokens,
         tag_tokens=tag_tokens,
@@ -141,6 +147,8 @@ def document_to_dict(document: Document) -> dict:
         "view_count": document.view_count,
         "creation_date": document.creation_date,
         "accepted_answer_id": document.accepted_answer_id,
+        "source_url": document.source_url,
+        "author_display_name": document.author_display_name,
         "title_tokens": document.title_tokens or [],
         "body_tokens": document.body_tokens or [],
         "tag_tokens": document.tag_tokens or [],

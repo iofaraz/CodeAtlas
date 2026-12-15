@@ -241,7 +241,7 @@ metadata; those remain unimplemented.
 similarity, not only exact keyword matches.
 
 **Tasks:**
-- Implement the corpus-fitted LSA embedding path and optional BGE/FastEmbed path.
+- Implement the corpus-fitted LSA embedding path.
 - Implement embedding-based text representation and exact similarity retrieval.
 - Integrate semantic retrieval and hybrid RRF ranking with the search API.
 - Evaluate pretrained model behavior and representative-query relevance (not yet verified).
@@ -254,8 +254,7 @@ similarity, not only exact keyword matches.
 
 **Completion Criteria:**
 - Semantic and hybrid modes are implemented and covered by deterministic tests.
-- Real pretrained-model behavior and representative-query quality are evaluated.
-- Confirm course policy for the optional BGE transformer model before relying on it.
+- Real LSA behavior and representative-query quality are evaluated.
 
 ### Phase 7 — Trie-Based Autocomplete
 

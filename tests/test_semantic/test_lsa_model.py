@@ -62,3 +62,10 @@ def test_invalid_input(corpus, tmp_path):
         LsaModel.fit(write_jsonl(tmp_path / "empty.jsonl", []))
     with pytest.raises(ModelUnavailableError):
         LsaModel.load(tmp_path)
+
+
+def test_load_query_model_rejects_non_lsa_metadata(tmp_path):
+    from search_engine.semantic.lsa_model import load_query_model
+
+    with pytest.raises(ModelUnavailableError):
+        load_query_model(tmp_path, {"model_name": "BAAI/bge-small-en-v1.5"})

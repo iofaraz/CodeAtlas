@@ -58,6 +58,8 @@ _DOCUMENT_FIELDS = (
     "view_count",
     "creation_date",
     "accepted_answer_id",
+    "source_url",
+    "author_display_name",
     "title_tokens",
     "body_tokens",
     "tag_tokens",
@@ -94,6 +96,9 @@ def _canonical_document(value: Document | Mapping[str, Any]) -> dict[str, Any]:
         document = dict(value)
     else:
         raise TypeError("each document must be a processed Document or mapping")
+    optional_metadata = {"source_url", "author_display_name"}
+    for field in optional_metadata:
+        document.setdefault(field, None)
     if set(document) != set(_DOCUMENT_FIELDS):
         missing = sorted(set(_DOCUMENT_FIELDS) - set(document))
         extra = sorted(set(document) - set(_DOCUMENT_FIELDS))
@@ -124,6 +129,9 @@ def _canonical_document(value: Document | Mapping[str, Any]) -> dict[str, Any]:
     accepted_answer_id = document["accepted_answer_id"]
     if accepted_answer_id is not None:
         _positive_id(accepted_answer_id, "accepted_answer_id")
+    for field in ("source_url", "author_display_name"):
+        if document[field] is not None and not isinstance(document[field], str):
+            raise ValueError(f"{field} must be a string or null")
     for field in (
         "document_length",
         "title_word_count",
@@ -315,6 +323,10 @@ class DeltaDocumentStore:
                     document = json.loads(source.readline())
                     if document.get("doc_id") != doc_id:
                         raise ValueError(f"base document offset for ID {doc_id} is inconsistent")
+                    document.setdefault(
+                        "source_url",
+                        f"https://cs.stackexchange.com/questions/{doc_id}",
+                    )
                     found[doc_id] = document
         for doc_id in requested:
             if doc_id in self._generation_documents:

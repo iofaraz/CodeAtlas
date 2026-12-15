@@ -8,6 +8,8 @@ export interface SearchResult {
   /** Backend relevance value; its scale depends on the selected mode. */
   relevanceScore: number;
   source?: string;
+  sourceUrl?: string;
+  authorDisplayName?: string;
 }
 
 export interface SearchParams {

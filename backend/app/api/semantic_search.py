@@ -25,6 +25,8 @@ class SemanticResultResponse(BaseModel):
     body: str
     tags: list[str]
     source: str
+    source_url: str | None = None
+    author_display_name: str | None = None
 
 
 class SemanticSearchResponse(BaseModel):
@@ -86,6 +88,8 @@ def semantic_search(
         SemanticResultResponse(
             doc_id=r.doc_id, score=r.score, title=r.title, body=r.body,
             tags=r.tags, source=getattr(r, "source", mode),
+            source_url=getattr(r, "source_url", None),
+            author_display_name=getattr(r, "author_display_name", None),
         )
         for r in results
     ]

@@ -1098,6 +1098,7 @@ class DynamicStateStore:
                     "VALUES(?, ?, 'reserved', ?)",
                     (high_water, term, _utc_now()),
                 )
+
                 output[term] = high_water
             connection.execute(
                 "UPDATE counters SET value=? WHERE name='term_id'", (high_water,)
@@ -1109,6 +1110,31 @@ class DynamicStateStore:
                 self._rollback_close(connection)
             else:
                 connection.close()
+            raise
+
+    def update_published_operation_response(
+        self, operation_id: str, updates: dict[str, Any]
+    ) -> None:
+        """Merge post-publication status details into an indexed operation."""
+        if not isinstance(updates, dict):
+            raise InvalidStateInputError("updates must be a JSON object")
+        connection = self._transaction()
+        try:
+            row = self._operation_row(connection, operation_id)
+            if row["state"] != "published":
+                raise InvalidStateInputError("only published operations may be updated")
+            current = json.loads(row["response_json"] or "{}")
+            if not isinstance(current, dict):
+                raise StateDatabaseCorruptError("published operation response is not an object")
+            current.update(updates)
+            connection.execute(
+                "UPDATE operations SET response_json=?, updated_at=? WHERE operation_id=?",
+                (_json_dumps(current), _utc_now(), operation_id),
+            )
+            self._commit_close(connection)
+        except BaseException:
+            if connection.in_transaction:
+                self._rollback_close(connection)
             raise
 
     def get_allocated_term_id(self, term: str) -> int | None:

@@ -16,10 +16,10 @@ publishes immutable dynamic index generations.
 - Keyword search: OR candidate retrieval from relevant barrels, weighted
   title/body/tag TF-IDF plus bounded community-score and view-count ranking,
   deterministic score/document-ID ordering, and document hydration.
-- Semantic and hybrid search: corpus-fitted LSA is the default embedding
+- Semantic and hybrid search: corpus-fitted LSA is the supported embedding
   method. Semantic retrieval uses exact cosine similarity; hybrid search uses
   Reciprocal Rank Fusion (RRF). A compatible semantic index is required for
-  these modes. BGE/FastEmbed is an optional alternative.
+  these modes.
 - Autocomplete: a Lexicon-backed Trie ranks prefix matches by document
   frequency and then alphabetically. The service builds and caches the Trie at
   runtime; a persisted Trie is optional.
@@ -44,7 +44,6 @@ backend/search_engine/       preprocessing, indexing, retrieval, semantic, autoc
 data/raw/                    local Stack Exchange XML input (not committed)
 data/processed/              generated document JSONL and processing report
 indexes/                     generated Lexicon, indexes, barrels, semantic data
-models/                      optional BGE model assets
 scripts/                     preprocessing, index-build, and benchmark commands
 tests/                       unit, API, and opt-in real-data integration tests
 docs/                        architecture, phase reports, roadmap, and contracts
@@ -61,11 +60,9 @@ clone is not ready to serve search until data is obtained and generated.
 - Python 3.13 is the version used for the recorded environment.
 - Node.js 18.18+ and npm 9+ are required for the frontend.
 - `requirements-test.txt` pins the tested backend/test packages and currently
-  includes FastEmbed and `python-dotenv`. Uvicorn is installed separately
+  includes `python-dotenv`. Uvicorn is installed separately
   below. There is no runtime-only Python requirements file yet.
 - `docs/requirements/requirements-semantic.txt` lists NumPy and SciPy for LSA.
-  BGE requires FastEmbed and model assets; `requirements-test.txt` includes
-  FastEmbed, but ordinary requests do not download a model.
 
 ## Obtain and prepare the dataset
 
@@ -113,12 +110,10 @@ Semantic and hybrid modes need compatible model and embedding artifacts under
 committed. Build the default corpus-fitted LSA artifacts after preprocessing:
 
 ```powershell
-backend\.venv\Scripts\python.exe scripts/build_document_embeddings.py data/processed/documents.jsonl --method lsa --output indexes/semantic
+backend\.venv\Scripts\python.exe scripts/build_document_embeddings.py data/processed/documents.jsonl --output indexes/semantic
 ```
 
-The optional BGE path requires FastEmbed, model assets, and an explicit
-`--download` when a download is intended. The configured corpus has a live LSA
-API check, but no human relevance-quality evaluation. The API warms its
+The configured corpus has a live LSA API check, but no human relevance-quality evaluation. The API warms its
 autocomplete Trie from the active Lexicon at startup; the following persisted
 Trie build is optional:
 
@@ -222,7 +217,6 @@ PowerShell terminal.
 | `data/processed/documents.jsonl` | Keyword search, indexing, semantic build, dynamic bootstrap | Rebuildable from the raw dump |
 | Lexicon, Forward/ Inverted Indexes, barrels and barrel metadata | Keyword search and dynamic base validation | Rebuildable from processed documents |
 | `indexes/semantic` LSA model and embeddings | Semantic and hybrid modes | Rebuildable; optional for keyword-only operation |
-| Optional BGE model assets | BGE semantic mode only | Downloaded separately with explicit intent |
 | Persisted autocomplete Trie | Not required by API | Optional; Trie is built from Lexicon at runtime |
 | `state/dynamic-content.sqlite3` and WAL sidecars | Durable document IDs, idempotency, operation and active-generation state | Created at runtime and must be preserved with matching artifacts |
 | `indexes/dynamic/` generation artifacts | Documents published through dynamic submission | Created at runtime; preserve alongside matching SQLite state |

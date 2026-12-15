@@ -10,7 +10,7 @@ checks the implementation and tests, and runs the configured full-corpus API.
 |---|---|---|
 | Lexicon, Forward Index, and Inverted Index | Implemented | File-backed formats and generation tests are present; dynamic operational state in SQLite does not store the base indexing structures. |
 | Barrels | Implemented | Barrels partition the inverted index. Search now builds a bounded offset cache and reads only requested term records. |
-| Single and multiword keyword search | Implemented | Relevant term postings are retrieved and field-weighted TF-IDF ranks results. Retrieval is OR-based; strict all-query-term matching is not implemented. |
+| Single and multiword keyword search | Implemented | Relevant term postings are retrieved and field-weighted TF-IDF ranks results. Ordinary multiword queries require every normalized query term to resolve and match. |
 | Ranking | Implemented with limits | Title/body/tag frequency and field weights plus Stack Exchange score and view count contribute. Token-proximity and date weighting are not implemented; relevance quality has not been judged. |
 | Semantic search | Implemented | Corpus-fitted LSA, cosine retrieval, and hybrid RRF run against the real local artifacts. Search components are warmed before requests. Relevance quality has not been evaluated by human judgments. |
 | Autocomplete | Implemented | Trie startup warm-up, bounded prefix cache, five-result frontend request, and a 40 ms UI debounce. It meets the target in the sequential live check; parallel-load timings do not. |

@@ -18,8 +18,8 @@ pass ``normalizer=`` explicitly in production wiring.
 
 Policies (agreed defaults, easy to change):
     * empty / whitespace-only prefix  -> []
-    * prefix that still contains whitespace after normalization -> []
-      (Lexicon terms never contain spaces, so nothing can match)
+    * multi-word prefixes complete the final token while preserving the
+      already-entered words (for example, ``binary tr`` -> ``binary tree``)
     * unknown prefix -> []
 """
 
@@ -157,9 +157,15 @@ class AutocompleteService:
             raise ValueError("limit must be non-negative, got %d" % limit)
 
         normalized = self._normalize(prefix)
-        if not normalized or any(ch.isspace() for ch in normalized):
+        if not normalized:
             return []
-        return self._trie.search_prefix(normalized, limit)
+        if " " not in normalized:
+            return self._trie.search_prefix(normalized, limit)
+        leading, separator, final_prefix = normalized.rpartition(" ")
+        if not separator or not final_prefix:
+            return []
+        completions = self._trie.search_prefix(final_prefix, limit)
+        return [f"{leading} {completion}" for completion in completions]
 
     @property
     def term_count(self) -> int:
