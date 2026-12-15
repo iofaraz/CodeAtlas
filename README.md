@@ -235,13 +235,15 @@ moving a data root.
 
 ## API overview
 
-- `GET /api/search?q=&limit=&mode=` serves keyword (default), semantic, and
+- `GET /api/search?q=&limit=&offset=&mode=` serves keyword (default), semantic, and
   hybrid modes. Empty queries and invalid parameters return 422; unavailable
   semantic resources return 503. Results include `doc_id`, `score`, `title`,
   `body`, `tags`, and applicable source/semantic coverage metadata. Hybrid RRF
-  scores are not comparable to keyword or cosine scores.
-- `GET /api/semantic-search` is a compatibility route for semantic and hybrid
-  requests.
+  scores are not comparable to keyword or cosine scores. `total` reports
+  available matches and `offset` selects the page. Hybrid mode paginates its
+  configured top-100 fusion candidate window.
+- `GET /api/semantic-search?q=&limit=&offset=&mode=` is a compatibility route
+  for semantic and hybrid requests.
 - `GET /api/autocomplete?q=&limit=` returns a JSON `query` and `suggestions`
   list. Empty prefixes return an empty list; multi-token prefixes are not
   completed word-by-word.

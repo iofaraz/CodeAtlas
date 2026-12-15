@@ -71,7 +71,7 @@ def known_terms(search_service):
 
 def assert_result_integrity(payload, service):
     assert set(payload) == {"query", "total", "results"}
-    assert payload["total"] == len(payload["results"])
+    assert payload["total"] >= len(payload["results"])
 
     document_ids = [result["doc_id"] for result in payload["results"]]
     assert len(document_ids) == len(set(document_ids))

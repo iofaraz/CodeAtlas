@@ -12,3 +12,11 @@ class SearchResult:
     title: str
     body: str
     tags: list[str]
+
+
+@dataclass
+class SearchPageResult:
+    """One page of ranked results and the total available result count."""
+
+    results: list[SearchResult]
+    total: int

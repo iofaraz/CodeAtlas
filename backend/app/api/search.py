@@ -96,6 +96,7 @@ def search(
     request: Request,
     q: str = Query(..., min_length=1),
     limit: int = Query(10, gt=0),
+    offset: int = Query(0, ge=0),
     mode: Literal["keyword", "semantic", "hybrid"] = Query("keyword"),
     search_service: SearchService = Depends(get_search_service),
 ) -> SearchResponse:
@@ -107,7 +108,13 @@ def search(
         )
 
     if mode == "keyword":
-        results = search_service.search(q, limit)
+        if isinstance(search_service, SearchService):
+            page = search_service.search_page(q, limit, offset)
+            results = page.results
+            total = page.total
+        else:
+            results = search_service.search(q, limit)
+            total = len(results)
         semantic_coverage = None
     else:
         from backend.app.api.semantic_search import get_semantic_retriever
@@ -115,8 +122,11 @@ def search(
 
         retriever = get_semantic_retriever(request, search_service)
         try:
-            outcome = HybridSearchService(search_service, retriever).search_with_metadata(q, limit, mode)
+            outcome = HybridSearchService(search_service, retriever).search_with_metadata(
+                q, limit, mode, offset
+            )
             results = outcome.results
+            total = outcome.total if outcome.total is not None else len(results)
             semantic_coverage = outcome.semantic_coverage
             if semantic_coverage is not None and semantic_coverage.get("status") == "ready":
                 semantic_coverage = None
@@ -141,7 +151,7 @@ def search(
     ]
     return SearchResponse(
         query=q,
-        total=len(response_results),
+        total=total,
         results=response_results,
         semantic_coverage=semantic_coverage,
     )

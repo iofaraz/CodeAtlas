@@ -63,6 +63,37 @@ def test_modes_and_candidate_depth():
     assert keyword.limits[-1] == semantic.limits[-1] == 50
 
 
+def test_semantic_and_hybrid_modes_return_the_requested_page():
+    keyword = Fixed("keyword", 1, 2, 3, 4)
+    semantic = Fixed("semantic", 5, 6, 7, 8)
+    service = HybridSearchService(keyword, semantic, candidate_depth=4)
+
+    semantic_outcome = service.search_with_metadata("q", limit=2, mode="semantic", offset=2)
+    hybrid_outcome = service.search_with_metadata("q", limit=2, mode="hybrid", offset=2)
+
+    assert [result.doc_id for result in semantic_outcome.results] == [7, 8]
+    assert semantic_outcome.total == 4
+    assert len(hybrid_outcome.results) == 2
+    assert [result.doc_id for result in hybrid_outcome.results] == [2, 6]
+    assert hybrid_outcome.total == 4
+
+
+def test_semantic_empty_token_query_reports_zero_total_with_offset():
+    class EmptyTokenProcessor:
+        @staticmethod
+        def process(_query: str):
+            return type("Processed", (), {"tokens": ()})()
+
+    class EmptyKeyword(Fixed):
+        query_processor = EmptyTokenProcessor()
+
+    service = HybridSearchService(EmptyKeyword("keyword"), Fixed("semantic"))
+    outcome = service.search_with_metadata("the", limit=10, mode="semantic", offset=10)
+
+    assert outcome.results == []
+    assert outcome.total == 0
+
+
 def test_keyword_works_without_semantic():
     service = HybridSearchService(Fixed("keyword", 1))
     assert service.search("q")[0].doc_id == 1

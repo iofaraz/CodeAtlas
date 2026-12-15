@@ -21,6 +21,7 @@ class Retriever(Protocol):
 class HybridSearchOutcome:
     results: list[SearchResult]
     semantic_coverage: dict[str, Any] | None = None
+    total: int | None = None
 
 
 def reciprocal_rank_fusion(
@@ -84,24 +85,36 @@ class HybridSearchService:
         self._rrf_k = rrf_k
         self._depth = candidate_depth
 
-    def search(self, query: str, limit: int = 10, mode: str = "keyword") -> list[SearchResult]:
-        return self.search_with_metadata(query, limit, mode).results
+    def search(
+        self, query: str, limit: int = 10, mode: str = "keyword", offset: int = 0
+    ) -> list[SearchResult]:
+        return self.search_with_metadata(query, limit, mode, offset).results
 
     def search_with_metadata(
-        self, query: str, limit: int = 10, mode: str = "keyword"
+        self, query: str, limit: int = 10, mode: str = "keyword", offset: int = 0
     ) -> HybridSearchOutcome:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         validate_limit(limit)
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
         if mode == "keyword":
-            return HybridSearchOutcome(self._keyword.search(query, limit=limit))
+            page_method = getattr(self._keyword, "search_page", None)
+            if callable(page_method):
+                page = page_method(query, limit, offset)
+                return HybridSearchOutcome(page.results, total=page.total)
+            results = self._keyword.search(query, limit=offset + limit)
+            return HybridSearchOutcome(results[offset : offset + limit], total=len(results))
         if self._semantic is None:
             raise SemanticUnavailableError("semantic search is not available")
         capture = getattr(self._keyword, "capture_generation_snapshot", None)
         context = capture() if callable(capture) else nullcontext(None)
         with context as snapshot:
-            depth = limit if mode == "semantic" else max(limit, self._depth)
-            semantic_results = self._semantic_with_snapshot(query, depth, snapshot)
+            depth = offset + limit if mode == "semantic" else max(limit, self._depth)
+            semantic_results = self._semantic_with_snapshot(
+                query, limit if mode == "semantic" else depth, snapshot,
+                offset=offset if mode == "semantic" else 0,
+            )
             coverage_for = getattr(self._semantic, "coverage_for", None)
             coverage = coverage_for(snapshot) if snapshot is not None and callable(coverage_for) else None
             coverage_metadata = coverage.as_dict() if coverage is not None else None
@@ -111,20 +124,39 @@ class HybridSearchService:
                     result for result in semantic_results if result.doc_id in covered_ids
                 ]
             if mode == "semantic":
-                return HybridSearchOutcome(semantic_results, coverage_metadata)
+                if not self._query_has_tokens(query, self._keyword):
+                    total = 0
+                elif covered_ids is not None:
+                    total = len(covered_ids)
+                else:
+                    total = len(semantic_results) + offset
+                return HybridSearchOutcome(semantic_results, coverage_metadata, total)
             keyword_results = self._keyword_with_snapshot(query, depth, snapshot)
             semantic_ids = {result.doc_id for result in semantic_results}
             fused = reciprocal_rank_fusion(
                 [keyword_results, semantic_results],
                 k=self._rrf_k,
-                limit=limit,
+                limit=depth,
                 semantic_result_ids=semantic_ids if coverage is not None else None,
             )
-            return HybridSearchOutcome(fused, coverage_metadata)
+            return HybridSearchOutcome(
+                fused[offset : offset + limit], coverage_metadata, len(fused)
+            )
 
-    def _semantic_with_snapshot(self, query: str, limit: int, snapshot):
+    @staticmethod
+    def _query_has_tokens(query: str, keyword_service) -> bool:
+        processor = getattr(keyword_service, "query_processor", None)
+        process = getattr(processor, "process", None)
+        return bool(process(query).tokens) if callable(process) else True
+
+    def _semantic_with_snapshot(self, query: str, limit: int, snapshot, *, offset: int = 0):
         method = getattr(self._semantic, "search_with_snapshot", None)
-        return method(query, limit=limit, snapshot=snapshot) if callable(method) else self._semantic.search(query, limit=limit)
+        if callable(method):
+            if offset:
+                return method(query, limit=limit, snapshot=snapshot, offset=offset)
+            return method(query, limit=limit, snapshot=snapshot)
+        results = self._semantic.search(query, limit=offset + limit)
+        return results[offset : offset + limit]
 
     def _keyword_with_snapshot(self, query: str, limit: int, snapshot):
         method = getattr(self._keyword, "search_with_snapshot", None)

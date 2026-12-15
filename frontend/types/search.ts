@@ -14,6 +14,7 @@ export interface SearchParams {
   query: string;
   mode: SearchMode;
   limit?: number;
+  offset?: number;
 }
 
 export interface SearchResponse {

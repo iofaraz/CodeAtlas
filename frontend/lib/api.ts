@@ -130,7 +130,7 @@ export function mapSearchResponse(payload: unknown, mode: SearchMode): SearchRes
       ...(typeof item.source === "string" ? { source: item.source } : {}),
     };
   });
-  if (payload.total !== results.length) {
+  if ((payload.total as number) < results.length) {
     throw new ApiRequestError("The search API returned an inconsistent result count.");
   }
   const response: SearchResponse = { query: payload.query, mode, total: payload.total as number, results };
@@ -166,7 +166,12 @@ async function requestJson(path: string, signal?: AbortSignal): Promise<unknown>
 }
 
 export async function searchQuestions(params: SearchParams, signal?: AbortSignal): Promise<SearchResponse> {
-  const query = new URLSearchParams({ q: params.query, limit: String(params.limit ?? 10), mode: params.mode });
+  const query = new URLSearchParams({
+    q: params.query,
+    limit: String(params.limit ?? 10),
+    offset: String(params.offset ?? 0),
+    mode: params.mode,
+  });
   return mapSearchResponse(await requestJson(`/api/search?${query}`, signal), params.mode);
 }
 

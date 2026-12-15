@@ -18,12 +18,12 @@ afterEach(() => { globalThis.fetch = originalFetch; });
 
 test("maps backend results without inventing unsupported metadata", () => {
   const mapped = mapSearchResponse({
-    query: "trees", total: 1,
+    query: "trees", total: 21,
     results: [{ doc_id: 17, score: 2.25, title: "Tree traversal", body: "A tree body", tags: ["trees"], source: "hybrid" }],
     semantic_coverage: { status: "partial" },
   }, "hybrid");
   assert.deepEqual(mapped, {
-    query: "trees", mode: "hybrid", total: 1,
+    query: "trees", mode: "hybrid", total: 21,
     results: [{ id: "17", relevanceScore: 2.25, title: "Tree traversal", excerpt: "A tree body", tags: ["trees"], source: "hybrid" }],
     semanticCoverage: { status: "partial" },
   });
@@ -94,7 +94,7 @@ test("sends supported search parameters and maps response", async () => {
   const result = await searchQuestions({ query: "a tree", mode: "semantic", limit: 7 });
   const url = new URL(requested);
   assert.equal(url.pathname, "/api/search");
-  assert.deepEqual(Object.fromEntries(url.searchParams), { q: "a tree", limit: "7", mode: "semantic" });
+  assert.deepEqual(Object.fromEntries(url.searchParams), { q: "a tree", limit: "7", offset: "0", mode: "semantic" });
   assert.deepEqual(result.results, []);
 });
 
@@ -109,6 +109,21 @@ test("sends each backend-supported search mode without changing the keyword cont
     await searchQuestions({ query: "tree", mode });
   }
   assert.deepEqual(requestedModes, modes);
+});
+
+test("sends a result offset and accepts total hits larger than the current page", async () => {
+  let requested = "";
+  globalThis.fetch = async (input) => {
+    requested = String(input);
+    return new Response(JSON.stringify({
+      query: "tree", total: 21,
+      results: [{ doc_id: 11, score: 1.5, title: "A tree", body: "Details", tags: [] }],
+    }), { status: 200 });
+  };
+  const response = await searchQuestions({ query: "tree", mode: "keyword", limit: 10, offset: 10 });
+  assert.equal(new URL(requested).searchParams.get("offset"), "10");
+  assert.equal(response.total, 21);
+  assert.equal(response.results.length, 1);
 });
 
 test("reports API status errors and network failures", async () => {

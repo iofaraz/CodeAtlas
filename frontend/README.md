@@ -68,7 +68,7 @@ contract for generated-artifact and backup details.
 
 ## API-backed behavior
 
-- Search calls `GET /api/search?q=&limit=&mode=` for keyword, semantic, and
+- Search calls `GET /api/search?q=&limit=&offset=&mode=` for keyword, semantic, and
   hybrid modes. It maps the API's `doc_id`, `score`, `title`, `body`, `tags`,
   optional `source`, and semantic coverage into the display model. It does not
   invent votes, views, dates, or accepted-answer data.
@@ -87,9 +87,10 @@ contract for generated-artifact and backup details.
   requires a fresh attempt gets a new key. A success message is shown only after
   a confirmed backend receipt. Successful results offer return-to-search and
   search-by-title actions.
-- Search has a result limit but no offset/cursor pagination contract. The UI
-  does not present tag, accepted-answer, date, or popularity controls as
-  backend filters. It displays up to the API limit (10 by default).
+- Search displays 10 results per page and requests the corresponding API
+  offset. Tag, accepted-answer, date, and popularity controls are not available
+  as backend filters. Hybrid pagination covers the configured top-100 fusion
+  candidate window.
 
 ## Structure
 

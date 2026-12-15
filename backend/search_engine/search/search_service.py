@@ -7,7 +7,7 @@ from ..indexing.delta_lexicon import LexiconReader
 from ..query import LexiconLookup, QueryProcessor
 from .candidate_retriever import CandidateRetriever
 from .document_store import DocumentStore
-from .models import SearchResult
+from .models import SearchPageResult, SearchResult
 from .ranker import Ranker
 from .result_hydrator import ResultHydrator
 from ..indexing.generation_publication import GenerationPublisher
@@ -50,15 +50,20 @@ class SearchService:
 
     def search(self, query: str, limit: int = 10) -> list[SearchResult]:
         """Run a keyword query and return ranked, hydrated search results."""
+        return self.search_page(query, limit).results
+
+    def search_page(self, query: str, limit: int = 10, offset: int = 0) -> SearchPageResult:
+        """Return one page of keyword results and the exact matching count."""
         if not isinstance(query, str):
             raise TypeError("query must be a string")
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise TypeError("limit must be a positive integer")
         if limit <= 0:
             raise ValueError("limit must be a positive integer")
+        self._validate_offset(offset)
 
         with self.capture_generation_snapshot() as snapshot:
-            return self.search_with_snapshot(query, limit, snapshot)
+            return self.search_page_with_snapshot(query, limit, offset, snapshot)
 
     @contextmanager
     def capture_generation_snapshot(self):
@@ -71,23 +76,35 @@ class SearchService:
 
     def search_with_snapshot(self, query: str, limit: int, snapshot) -> list[SearchResult]:
         """Run keyword retrieval using a caller-captured generation, without recapturing."""
+        return self.search_page_with_snapshot(query, limit, 0, snapshot).results
+
+    def search_page_with_snapshot(
+        self, query: str, limit: int, offset: int, snapshot
+    ) -> SearchPageResult:
+        """Retrieve a keyword page from a caller-captured generation."""
         if not isinstance(query, str):
             raise TypeError("query must be a string")
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise TypeError("limit must be a positive integer")
         if limit <= 0:
             raise ValueError("limit must be a positive integer")
-        return self._search_in_snapshot(query, limit, snapshot)
+        self._validate_offset(offset)
+        return self._search_page_in_snapshot(query, limit, offset, snapshot)
 
-    def _search_in_snapshot(self, query, limit, snapshot):
+    @staticmethod
+    def _validate_offset(offset: int) -> None:
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+
+    def _search_page_in_snapshot(self, query, limit, offset, snapshot):
         processed_query = self.query_processor.process(query)
         if not processed_query.unique_tokens:
-            return []
+            return SearchPageResult([], 0)
 
         lexicon = snapshot.combined_lexicon if snapshot is not None else self.lexicon
         query_terms = self.lexicon_lookup.resolve(processed_query, lexicon)
         if not query_terms:
-            return []
+            return SearchPageResult([], 0)
 
         if snapshot is None:
             candidates = self.candidate_retriever.retrieve(
@@ -99,7 +116,7 @@ class SearchService:
                 snapshot=snapshot,
             )
         if not candidates:
-            return []
+            return SearchPageResult([], 0)
 
         document_count = (
             snapshot.document_store.document_count
@@ -108,7 +125,7 @@ class SearchService:
         )
         document_store = snapshot.document_store if snapshot is not None else self.document_store
         metadata_lookup = getattr(document_store, "get_metadata_many", None)
-        rank_arguments = (candidates, query_terms, document_count, limit)
+        rank_arguments = (candidates, query_terms, document_count, offset + limit)
         if callable(metadata_lookup):
             ranked_documents = self.ranker.rank(
                 *rank_arguments,
@@ -119,6 +136,10 @@ class SearchService:
         else:
             ranked_documents = self.ranker.rank(*rank_arguments)
         if not ranked_documents:
-            return []
+            return SearchPageResult([], 0)
 
-        return self.result_hydrator.hydrate(ranked_documents, document_store)
+        page = ranked_documents[offset : offset + limit]
+        return SearchPageResult(
+            self.result_hydrator.hydrate(page, document_store),
+            total=len(candidates),
+        )

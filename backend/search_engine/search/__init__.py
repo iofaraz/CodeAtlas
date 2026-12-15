@@ -6,7 +6,7 @@ from .candidate_retriever import (
     CandidateRetriever,
 )
 from .document_store import DocumentStore
-from .models import SearchResult
+from .models import SearchPageResult, SearchResult
 from .ranker import RankedDocument, Ranker
 from .result_hydrator import (
     HydrationError,
@@ -24,6 +24,7 @@ __all__ = [
     "RankedDocument",
     "Ranker",
     "SearchResult",
+    "SearchPageResult",
     "HydrationError",
     "MissingDocumentError",
     "MalformedDocumentError",

@@ -12,7 +12,7 @@ from pathlib import Path
 from ..indexing.generation_publication import GenerationPublisher
 from .document_embeddings import build_document_embeddings, prepare_document_text
 from .embedding_storage import load_embeddings
-from .lsa_model import LSA_FILE, LsaModel
+from .lsa_model import LsaModel
 
 
 class SemanticRefreshError(RuntimeError):

@@ -23,8 +23,8 @@ or supply search data.
   `body`, `tags`, optional `source`, and available semantic coverage metadata.
   It does not invent votes, views, dates, or accepted-answer state.
 - The UI handles loading, empty, API, network, and malformed-response states.
-  It does not present unsupported metadata filters or offset/cursor pagination
-  as backend features.
+  It does not present unsupported metadata filters as backend features.
+  Search results use offset pagination with ten results per page.
 
 Search result values and semantic availability depend on the backend data root.
 Semantic and hybrid requests require compatible LSA artifacts; missing or
@@ -89,5 +89,5 @@ the Phase 8 1,000-insertion p99 target also remain unverified.
 - Complete and record browser acceptance across desktop and mobile layouts.
 - Verify semantic and hybrid behavior with compatible real corpus LSA
   artifacts; automated deterministic tests do not establish model quality.
-- No question-detail URL, metadata filters, or pagination cursor is supplied
+- No question-detail URL or metadata filters are supplied
   by the current API, so the UI does not fabricate those behaviors.

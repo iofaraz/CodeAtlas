@@ -184,6 +184,44 @@ def test_invalid_limit_returns_422(client, search_service, limit):
     search_service.search.assert_not_called()
 
 
+def test_negative_offset_returns_422_without_searching(client, search_service):
+    response = client.get("/api/search", params={"q": "binary tree", "offset": -1})
+
+    assert response.status_code == 422
+    search_service.search.assert_not_called()
+
+
+def test_search_endpoint_returns_total_and_passes_offset_for_search_service():
+    from backend.search_engine.search import SearchPageResult, SearchResult, SearchService
+
+    service = Mock(spec=SearchService)
+    service.search_page.return_value = SearchPageResult(
+        results=[
+            SearchResult(
+                doc_id=11,
+                score=1.5,
+                title="Balanced tree",
+                body="Tree details",
+                tags=["trees"],
+            )
+        ],
+        total=25,
+    )
+    app.dependency_overrides[get_search_service] = lambda: service
+    try:
+        response = ASGITestClient().get(
+            "/api/search", params={"q": "tree", "limit": 10, "offset": 10}
+        )
+    finally:
+        app.dependency_overrides.pop(get_search_service, None)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 25
+    assert [item["doc_id"] for item in payload["results"]] == [11]
+    service.search_page.assert_called_once_with("tree", 10, 10)
+
+
 def test_search_service_failure_returns_generic_500_without_traceback(
     search_service,
 ):

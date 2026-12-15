@@ -195,8 +195,9 @@ The response envelope is:
 }
 ```
 
-`total` is the number of results in this response (after the requested limit),
-not a count of all matching documents.
+`total` is the number of matching documents before paging. `offset` selects the
+first result index and `limit` selects the page size. Keyword results are
+ordered deterministically before this slice is returned.
 
 ## 9. Tests and Verification
 
@@ -259,7 +260,8 @@ correctness checks, not performance measurements.
 - No latency or memory benchmarks are recorded for the search pipeline.
 - `DocumentStore` and the loaded Lexicon are in-memory lookup structures;
   this implementation does not provide incremental index updates.
-- The endpoint has a result limit but no pagination.
+- The endpoint supports offset/limit pagination over the complete keyword
+  candidate set.
 - Autocomplete belongs to Phase 7. Frontend integration is planned in Phase 9
   and is not present in the current repository.
 

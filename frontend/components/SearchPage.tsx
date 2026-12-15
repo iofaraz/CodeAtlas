@@ -5,6 +5,7 @@ import SearchInput from "./SearchInput";
 import SearchModeSelector from "./SearchModeSelector";
 import SearchResultsList from "./SearchResultsList";
 import EmptyState from "./EmptyState";
+import Pagination from "./Pagination";
 import type { SearchMode, SearchResponse } from "@/types/search";
 
 interface Props {
@@ -21,6 +22,9 @@ interface Props {
   inputError: string | null;
   onRetry: () => void;
   onSubmitDocument: () => void;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
 }
 
 export default function SearchPage(p: Props) {
@@ -52,10 +56,19 @@ export default function SearchPage(p: Props) {
           {!p.loading && !p.error && p.response && p.response.total > 0 && (
             <>
               <p className="mb-5 text-body text-secondary" aria-live="polite">
-                {p.response.results.length} {p.response.results.length === 1 ? "result" : "results"} returned
+                {p.response.results.length > 0
+                  ? `Showing ${(p.page - 1) * p.pageSize + 1}–${(p.page - 1) * p.pageSize + p.response.results.length} of ${p.response.total} results`
+                  : `${p.response.total} results`}
                 {p.response.semanticCoverage && <span className="ml-2">(semantic coverage: {typeof coverageStatus === "string" ? coverageStatus : "metadata available"})</span>}
               </p>
               <SearchResultsList results={p.response.results} query={p.query} busy={false} />
+              {p.response.total > p.pageSize && (
+                <Pagination
+                  page={p.page}
+                  totalPages={Math.ceil(p.response.total / p.pageSize)}
+                  onPageChange={p.onPageChange}
+                />
+              )}
             </>
           )}
         </div>

@@ -29,7 +29,6 @@ from .delta_lexicon import (
     BaseTermDfDelta,
     CombinedLexicon,
     DeltaLexicon,
-    DeltaLexiconFormatError,
     DeltaLexiconTerm,
     LexiconReader,
 )

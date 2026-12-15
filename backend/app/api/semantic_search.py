@@ -62,6 +62,7 @@ def semantic_search(
     request: Request,
     q: str = Query(..., min_length=1),
     limit: int = Query(10, gt=0),
+    offset: int = Query(0, ge=0),
     mode: Literal["semantic", "hybrid"] = Query("semantic"),
     search_service: SearchService = Depends(get_search_service),
 ) -> SemanticSearchResponse:
@@ -71,7 +72,9 @@ def semantic_search(
 
     retriever = get_semantic_retriever(request, search_service)
     try:
-        outcome = HybridSearchService(search_service, retriever).search_with_metadata(q, limit, mode)
+        outcome = HybridSearchService(search_service, retriever).search_with_metadata(
+            q, limit, mode, offset
+        )
     except Exception as error:
         from backend.search_engine.semantic.errors import SemanticUnavailableError
 
@@ -90,6 +93,8 @@ def semantic_search(
     if coverage is not None and coverage.get("status") == "ready":
         coverage = None
     return SemanticSearchResponse(
-        query=q, mode=mode, total=len(items), results=items,
+        query=q, mode=mode,
+        total=outcome.total if outcome.total is not None else len(items),
+        results=items,
         semantic_coverage=coverage,
     )

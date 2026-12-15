@@ -31,6 +31,7 @@ that every required feature is implemented and tested.
 | FR-16 | Manual document input | 8/9 | Structured/text UI forms and API tests; browser acceptance unverified |
 | FR-17 | Non-blocking index updates | 8 | Submission indexing is offloaded from the ASGI event loop; API regression test and generation concurrency tests |
 | FR-18 | Professional frontend | 9 | Frontend build/type/lint and API adapter tests; browser acceptance unverified |
+| FR-19 | Paginated search results | 9 | Ten-result UI pages with API offset/total contract; backend and frontend API tests |
 
 ## 3. Performance Requirements
 

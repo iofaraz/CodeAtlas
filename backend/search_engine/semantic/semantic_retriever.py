@@ -23,6 +23,11 @@ def validate_limit(limit: int) -> None:
         raise ValueError("limit must be a positive integer")
 
 
+def validate_offset(offset: int) -> None:
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError("offset must be a non-negative integer")
+
+
 class SemanticRetriever:
     def __init__(
         self,
@@ -61,8 +66,8 @@ class SemanticRetriever:
             return found
         return {document["doc_id"]: document for document in found}
 
-    def search(self, query: str, limit: int = 10) -> list[SearchResult]:
-        return self.search_with_snapshot(query, limit, None)
+    def search(self, query: str, limit: int = 10, offset: int = 0) -> list[SearchResult]:
+        return self.search_with_snapshot(query, limit, None, offset)
 
     def coverage_for(self, snapshot) -> SemanticCoverage:
         """Report valid vectors intersected with one selected content generation."""
@@ -92,10 +97,13 @@ class SemanticRetriever:
             pending_doc_ids=frozenset(current_ids.difference(covered)),
         )
 
-    def search_with_snapshot(self, query: str, limit: int = 10, snapshot=None) -> list[SearchResult]:
+    def search_with_snapshot(
+        self, query: str, limit: int = 10, snapshot=None, offset: int = 0
+    ) -> list[SearchResult]:
         if not isinstance(query, str):
             raise ValueError("query must be a string")
         validate_limit(limit)
+        validate_offset(offset)
         # A query with no keyword tokens is empty here too, as in Phase 5.
         if not self._processor.process(query).tokens or self._doc_ids.size == 0:
             return []
@@ -123,14 +131,12 @@ class SemanticRetriever:
             scores = scores[eligible]
 
         results: list[SearchResult] = []
-        checked, wanted = 0, limit
-        while len(results) < limit and checked < doc_ids.size:
+        checked, wanted = 0, min(doc_ids.size, offset + limit)
+        while len(results) < offset + limit and checked < doc_ids.size:
             ranked = top_k(doc_ids, scores, wanted)
             batch = ranked[checked:]
-            found = self._fetch([doc_id for doc_id, _ in batch]) if snapshot is None else {
-                doc_id: document
-                for doc_id, document in documents.get_many([doc_id for doc_id, _ in batch]).items()
-            }
+            requested_ids = [doc_id for doc_id, _ in batch]
+            found = self._fetch(requested_ids) if snapshot is None else documents.get_many(requested_ids)
             for doc_id, score in batch:
                 document = found.get(doc_id)
                 if document is None:
@@ -146,7 +152,7 @@ class SemanticRetriever:
                         source="semantic",
                     )
                 )
-                if len(results) == limit:
+                if len(results) == offset + limit:
                     break
-            checked, wanted = len(ranked), wanted * 2
-        return results
+            checked, wanted = len(ranked), min(doc_ids.size, max(wanted + 1, wanted * 2))
+        return results[offset : offset + limit]

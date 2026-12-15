@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections import OrderedDict
-from pathlib import Path
 
 from ..indexing.generation_publication import (
     GenerationPublisher,
@@ -103,14 +102,16 @@ class SemanticRetrieverProvider:
                 self._cache.popitem(last=False)
             return retriever
 
-    def search_with_snapshot(self, query: str, limit: int = 10, snapshot=None):
+    def search_with_snapshot(
+        self, query: str, limit: int = 10, snapshot=None, offset: int = 0
+    ):
         if snapshot is None:
             raise SemanticUnavailableError("semantic search requires a captured generation snapshot")
-        return self._load(snapshot).search_with_snapshot(query, limit, snapshot)
+        return self._load(snapshot).search_with_snapshot(query, limit, snapshot, offset)
 
     def coverage_for(self, snapshot):
         return self._load(snapshot).coverage_for(snapshot)
 
-    def search(self, query: str, limit: int = 10):
+    def search(self, query: str, limit: int = 10, offset: int = 0):
         with self.search_service.capture_generation_snapshot() as snapshot:
-            return self.search_with_snapshot(query, limit, snapshot)
+            return self.search_with_snapshot(query, limit, snapshot, offset)

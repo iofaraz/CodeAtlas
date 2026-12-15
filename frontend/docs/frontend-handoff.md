@@ -51,7 +51,8 @@ benchmark has not been completed.
   loading transitions, retry, and console/network errors.
 - Build and verify semantic/hybrid requests against a compatible real LSA
   artifact; deterministic tests do not establish semantic relevance quality.
-- The API has no offset/cursor pagination or metadata filters.
+- Search uses offset pagination; hybrid mode pages through its configured
+  top-100 fusion candidate window. The API has no metadata filters.
 - Search result links are not question-detail routes because the API does not
   provide a Stack Exchange URL.
 - The one-minute p99 dynamic-submission target and production memory/latency

@@ -8,6 +8,7 @@ from backend.search_engine.query import ProcessedQuery, QueryTerm
 from backend.search_engine.search import (
     CandidateDocument,
     RankedDocument,
+    SearchPageResult,
     SearchResult,
     SearchService,
 )
@@ -176,6 +177,24 @@ def test_ranker_receives_requested_limit():
         terms,
         6,
         2,
+    )
+
+
+def test_search_page_offsets_results_and_reports_total_matches():
+    dependencies = make_dependencies()
+    _processed, terms, candidates, ranked, results = configure_successful_workflow(dependencies)
+    dependencies["ranker"].rank.side_effect = None
+    dependencies["ranker"].rank.return_value = ranked
+    dependencies["result_hydrator"].hydrate.side_effect = None
+    dependencies["result_hydrator"].hydrate.return_value = [results[1]]
+    service, _ = make_service(dependencies)
+
+    page = service.search_page("alpha beta", limit=1, offset=1)
+
+    assert page == SearchPageResult([results[1]], total=len(candidates))
+    dependencies["ranker"].rank.assert_called_once_with(candidates, terms, 20, 2)
+    dependencies["result_hydrator"].hydrate.assert_called_once_with(
+        [ranked[1]], dependencies["document_store"]
     )
 
 

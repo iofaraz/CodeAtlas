@@ -17,6 +17,8 @@ export default function SearchApp() {
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [showSubmission, setShowSubmission] = useState(false);
 
   useEffect(() => {
@@ -24,8 +26,9 @@ export default function SearchApp() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    searchQuestions({ query, mode, limit: 10 }, controller.signal).then((r) => {
+    searchQuestions({ query, mode, limit: pageSize, offset: (page - 1) * pageSize }, controller.signal).then((r) => {
       setResponse(r);
+      setPage((current) => Math.min(current, Math.max(1, Math.ceil(r.total / pageSize))));
     }).catch((reason: unknown) => {
       if (reason instanceof Error && reason.name === "AbortError") return;
       setError(reason instanceof ApiRequestError ? reason.message : "Search failed. Please try again.");
@@ -33,7 +36,7 @@ export default function SearchApp() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [query, mode, attempt]);
+  }, [query, mode, page, attempt]);
 
   const submit = useCallback((q: string) => {
     const trimmed = q.trim();
@@ -43,12 +46,14 @@ export default function SearchApp() {
     }
     setInputError(null);
     setInput(trimmed);
+    setPage(1);
     setQuery(trimmed);
   }, []);
 
-  const goHome = () => { setQuery(null); setResponse(null); setError(null); setInputError(null); setInput(""); };
+  const goHome = () => { setQuery(null); setResponse(null); setError(null); setInputError(null); setInput(""); setPage(1); };
   const searchSubmittedTitle = (submittedTitle: string) => {
     setInput(submittedTitle);
+    setPage(1);
     setQuery(submittedTitle);
     setError(null);
     setInputError(null);
@@ -61,13 +66,14 @@ export default function SearchApp() {
   }
 
   if (query === null) {
-    return <LandingPage input={input} onInputChange={(value) => { setInput(value); setInputError(null); }} onSubmit={submit} mode={mode} onModeChange={setMode} error={inputError} onSubmitDocument={() => setShowSubmission(true)} />;
+    return <LandingPage input={input} onInputChange={(value) => { setInput(value); setInputError(null); }} onSubmit={submit} mode={mode} onModeChange={(value) => { setMode(value); setPage(1); }} error={inputError} onSubmitDocument={() => setShowSubmission(true)} />;
   }
   return (
     <SearchPage
       input={input} onInputChange={(value) => { setInput(value); setInputError(null); }} onSubmit={submit} onHome={goHome}
-      query={query} mode={mode} onModeChange={setMode}
+      query={query} mode={mode} onModeChange={(value) => { setMode(value); setPage(1); }}
       response={response} loading={loading} error={error} inputError={inputError}
+      page={page} pageSize={pageSize} onPageChange={(nextPage) => { setPage(nextPage); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); }}
       onRetry={() => setAttempt((current) => current + 1)}
       onSubmitDocument={() => setShowSubmission(true)}
     />

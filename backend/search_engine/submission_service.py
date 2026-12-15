@@ -9,7 +9,6 @@ from pathlib import Path
 
 from .dynamic_state import (
     DynamicStateStore,
-    IdempotencyConflictError,
     OperationClaim,
 )
 from .indexing.delta_index import DeltaIndexBuilder
