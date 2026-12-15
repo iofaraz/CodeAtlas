@@ -1,8 +1,8 @@
 """Trie with cached top-k suggestions for CodeAtlas Phase 7 autocomplete.
 
-Each node stores its children, whether it ends a term, the term's document
-frequency (``df``) and a cached list of the best ``cache_size`` completions in
-its subtree. Suggestions are ordered by:
+Each node stores its children, whether it ends a term, and the term's document
+frequency (``df``). A bounded LRU caches ranked suggestions only for prefixes
+that have actually been requested. Suggestions are ordered by:
 
     1. higher ``df`` first
     2. lexicographic order (Python string comparison) to break ties
@@ -13,18 +13,19 @@ The Trie stores terms exactly as given. It does NOT normalize: the
 ``AutocompleteService`` normalizes prefixes with the shared query convention,
 and the Lexicon already holds normalized terms.
 
-Lookup cost for ``limit <= cache_size`` is O(len(prefix)). Larger limits fall
-back to a subtree traversal that selects the best ``limit`` with a heap.
-
-Caches are rebuilt lazily after inserts, so bulk loading stays fast.
+Each uncached prefix scans only its matching subtree and selects the best
+results with a bounded heap. This keeps bulk Trie construction and memory use
+proportional to the vocabulary rather than the number of all possible prefixes.
 """
 
 from __future__ import annotations
 
 import heapq
+from collections import OrderedDict
 from typing import Iterator, Optional
 
 DEFAULT_CACHE_SIZE = 10
+MAX_CACHED_PREFIXES = 256
 
 
 def _is_int(value: object) -> bool:
@@ -32,14 +33,12 @@ def _is_int(value: object) -> bool:
 
 
 class _Node:
-    __slots__ = ("children", "is_word", "df", "top")
+    __slots__ = ("children", "is_word", "df")
 
     def __init__(self) -> None:
         self.children: dict[str, _Node] = {}
         self.is_word = False
         self.df = 0
-        # Cached best completions as (-df, word), ascending (= best first).
-        self.top: list[tuple[int, str]] = []
 
 
 class Trie:
@@ -51,7 +50,7 @@ class Trie:
         self._cache_size = cache_size
         self._root = _Node()
         self._size = 0
-        self._cache_valid = True
+        self._prefix_cache: OrderedDict[_Node, list[tuple[int, str]]] = OrderedDict()
 
     # ------------------------------------------------------------------ #
     # Insertion
@@ -87,7 +86,7 @@ class Trie:
             node.is_word = True
             self._size += 1
         node.df = df
-        self._cache_valid = False
+        self._prefix_cache.clear()
 
     # ------------------------------------------------------------------ #
     # Queries
@@ -127,8 +126,17 @@ class Trie:
             return []
 
         if limit <= self._cache_size:
-            self._ensure_cache()
-            return [word for _, word in node.top[:limit]]
+            ranked = self._prefix_cache.get(node)
+            if ranked is None:
+                ranked = heapq.nsmallest(
+                    self._cache_size, self._iter_subtree(node, prefix)
+                )
+                self._prefix_cache[node] = ranked
+                if len(self._prefix_cache) > MAX_CACHED_PREFIXES:
+                    self._prefix_cache.popitem(last=False)
+            else:
+                self._prefix_cache.move_to_end(node)
+            return [word for _, word in ranked[:limit]]
 
         best = heapq.nsmallest(limit, self._iter_subtree(node, prefix))
         return [word for _, word in best]
@@ -172,27 +180,6 @@ class Trie:
             if node is None:
                 return None
         return node
-
-    def _ensure_cache(self) -> None:
-        if self._cache_valid:
-            return
-        k = self._cache_size
-        # Iterative post-order so very long terms cannot hit the recursion limit.
-        stack: list[tuple[_Node, str, bool]] = [(self._root, "", False)]
-        while stack:
-            node, word, children_done = stack.pop()
-            if not children_done:
-                stack.append((node, word, True))
-                for char, child in node.children.items():
-                    stack.append((child, word + char, False))
-            else:
-                candidates: list[tuple[int, str]] = []
-                if node.is_word:
-                    candidates.append((-node.df, word))
-                for child in node.children.values():
-                    candidates.extend(child.top)
-                node.top = heapq.nsmallest(k, candidates)
-        self._cache_valid = True
 
     @staticmethod
     def _iter_subtree(start: _Node, prefix: str) -> Iterator[tuple[int, str]]:

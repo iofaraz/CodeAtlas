@@ -2,7 +2,7 @@
 
 **Owner:** Rafay
 
-**Status:** Semantic and hybrid modes are wired into `/api/search`; the separate semantic router is mounted in the existing FastAPI app. Deterministic tests cover retrieval mechanics. A real pretrained-model run and real-data API integration remain unverified. Model quality and production performance have not been verified.
+**Status:** Semantic and hybrid modes are wired into `/api/search`; the separate semantic router is mounted in the FastAPI app. The configured real-corpus LSA artifacts and live API have been exercised. Startup loads and caches the model and embedding matrix before accepting traffic. Relevance quality and production-load performance remain unverified.
 
 ## 1. Objective and current behavior
 
@@ -46,6 +46,6 @@ For the optional BGE build, use the script's explicit `--download` option only w
 
 ## 5. Verification and limitations
 
-Semantic unit tests use deterministic test embeddings and isolated temporary artifacts. The historical full-suite result recorded when this phase report was prepared was **791 passed, 7 skipped**, including **32 passed** across the three API test modules. The skips are opt-in real-data integration tests. The root README records a later full-suite run of 964 passed and 7 skipped; the Phase 8 acceptance record documents an intervening 961/7 run. These are separate historical runs. Deterministic tests do not establish semantic relevance.
+Semantic unit tests use deterministic test embeddings and isolated temporary artifacts. The historical full-suite result recorded when this phase report was prepared was **791 passed, 7 skipped**, including **32 passed** across the three API test modules. The skips are opt-in real-data integration tests. Later full-suite runs are recorded in the requirements audit and traceability matrix. Deterministic tests do not establish semantic relevance.
 
-The following remain unverified: inference with a real pretrained model, semantic API operation against the real corpus and generated index, semantic relevance/model quality, end-to-end performance, and production memory use. Historical timing figures elsewhere in earlier phase notes are not current verification evidence.
+The BGE/FastEmbed alternative remains optional and its model assets are not part of the configured live run. Human relevance evaluation, end-to-end load testing, and memory behavior above 100,000 documents remain unverified. See the requirements audit for this machine's LSA API and memory measurements.

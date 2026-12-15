@@ -187,6 +187,9 @@ class DeltaDocumentStore:
         parent: "DeltaDocumentStore | None" = None,
         generation_id: str = "base",
         generation_documents: Iterable[Mapping[str, Any]] = (),
+        base_doc_ids: Iterable[int] | None = None,
+        base_offsets: Mapping[int, int] | None = None,
+        base_metadata: Mapping[int, Mapping[str, Any]] | None = None,
     ) -> None:
         self.base_documents_path = Path(base_documents_path).resolve()
         self.generation_id = _generation_id(generation_id)
@@ -198,14 +201,38 @@ class DeltaDocumentStore:
                 raise FileNotFoundError(
                     f"base documents not found: {self.base_documents_path}"
                 )
-            self._base_documents: dict[int, dict[str, Any]] = {}
-            for _offset, document in iter_base_documents(self.base_documents_path):
-                doc_id = _positive_id(document.get("doc_id"), "base doc_id")
-                if doc_id in self._base_documents:
-                    raise ValueError(f"duplicate base document ID {doc_id}")
-                self._base_documents[doc_id] = dict(document)
+            if (base_doc_ids is None) != (base_offsets is None):
+                raise ValueError("base_doc_ids and base_offsets must be provided together")
+            if base_offsets is None:
+                offsets: dict[int, int] = {}
+                for offset, document in iter_base_documents(self.base_documents_path):
+                    doc_id = _positive_id(document.get("doc_id"), "base doc_id")
+                    if doc_id in offsets:
+                        raise ValueError(f"duplicate base document ID {doc_id}")
+                    offsets[doc_id] = offset
+                base_offsets = offsets
+                base_doc_ids = offsets
+            self._base_offsets = dict(base_offsets)
+            self._base_doc_ids = tuple(sorted(base_doc_ids))
+            self._base_metadata = {
+                doc_id: {
+                    "score": int(values.get("score", 0)),
+                    "view_count": int(values.get("view_count", 0)),
+                }
+                for doc_id, values in (base_metadata or {}).items()
+            }
+            if set(self._base_doc_ids) != set(self._base_offsets):
+                raise ValueError("base document IDs and offsets do not match")
+            if any(
+                not _is_int(doc_id) or doc_id <= 0
+                or not _is_int(offset) or offset < 0
+                for doc_id, offset in self._base_offsets.items()
+            ):
+                raise ValueError("base document offsets must map positive IDs to non-negative offsets")
         else:
-            self._base_documents = {}
+            self._base_offsets = parent._base_offsets
+            self._base_doc_ids = parent._base_doc_ids
+            self._base_metadata = parent._base_metadata
 
         self._generation_documents: dict[int, dict[str, Any]] = {}
         parent_ids = set(parent.doc_ids()) if parent is not None else set()
@@ -217,7 +244,7 @@ class DeltaDocumentStore:
             if doc_id in self._generation_documents:
                 raise ValueError(f"duplicate document ID {doc_id} in generation")
             self._generation_documents[doc_id] = document
-        inherited_ids = set(parent.doc_ids()) if parent is not None else set(self._base_documents)
+        inherited_ids = set(parent.doc_ids()) if parent is not None else set(self._base_doc_ids)
         self._doc_ids = tuple(sorted(inherited_ids | set(self._generation_documents)))
 
     @classmethod
@@ -267,7 +294,7 @@ class DeltaDocumentStore:
         if self.parent is not None:
             merged.update(self.parent.get_many(self.parent.doc_ids()))
         else:
-            merged.update(self._base_documents)
+            merged.update(self.get_many(self._base_doc_ids))
         merged.update(self._generation_documents)
         for doc_id in sorted(merged):
             yield doc_id, dict(merged[doc_id])
@@ -276,14 +303,46 @@ class DeltaDocumentStore:
         requested = list(dict.fromkeys(doc_ids))
         if any(not _is_int(doc_id) or doc_id <= 0 for doc_id in requested):
             raise ValueError("requested document IDs must be positive integers")
-        found = self.parent.get_many(requested) if self.parent else {
-            doc_id: dict(self._base_documents[doc_id])
-            for doc_id in requested
-            if doc_id in self._base_documents
-        }
+        if self.parent:
+            found = self.parent.get_many(requested)
+        else:
+            found: dict[int, dict[str, Any]] = {}
+            with self.base_documents_path.open("rb") as source:
+                for doc_id in requested:
+                    offset = self._base_offsets.get(doc_id)
+                    if offset is None:
+                        continue
+                    source.seek(offset)
+                    document = json.loads(source.readline())
+                    if document.get("doc_id") != doc_id:
+                        raise ValueError(f"base document offset for ID {doc_id} is inconsistent")
+                    found[doc_id] = document
         for doc_id in requested:
             if doc_id in self._generation_documents:
                 found[doc_id] = dict(self._generation_documents[doc_id])
+        return found
+
+    def get_metadata_many(self, doc_ids: Iterable[int]) -> dict[int, dict[str, int]]:
+        """Return ranking metadata without reading document bodies from JSONL."""
+        requested = list(dict.fromkeys(doc_ids))
+        if any(not _is_int(doc_id) or doc_id <= 0 for doc_id in requested):
+            raise ValueError("requested document IDs must be positive integers")
+        found = (
+            self.parent.get_metadata_many(requested)
+            if self.parent is not None
+            else {
+                doc_id: dict(self._base_metadata[doc_id])
+                for doc_id in requested
+                if doc_id in self._base_metadata
+            }
+        )
+        for doc_id in requested:
+            document = self._generation_documents.get(doc_id)
+            if document is not None:
+                found[doc_id] = {
+                    "score": int(document.get("score", 0)),
+                    "view_count": int(document.get("view_count", 0)),
+                }
         return found
 
 
@@ -708,14 +767,30 @@ class DeltaGenerationSnapshot:
         base_root: str | os.PathLike[str],
         *,
         generation_id: str = "base",
+        base_snapshot=None,
     ) -> "DeltaGenerationSnapshot":
         root = Path(base_root).resolve()
         generation_id = _generation_id(generation_id)
-        base_lexicon = Lexicon.load(root)
+        base_lexicon = (
+            base_snapshot.lexicon
+            if base_snapshot is not None
+            else Lexicon.load(root)
+        )
         delta_lexicon = DeltaLexicon(generation_id, [])
         base_df_delta = BaseTermDfDelta(generation_id, [])
         combined = CombinedLexicon(base_lexicon, delta_lexicon, base_df_delta)
-        store = DeltaDocumentStore(root / "data" / "processed" / "documents.jsonl")
+        store = DeltaDocumentStore(
+            root / "data" / "processed" / "documents.jsonl",
+            **(
+                {
+                    "base_doc_ids": base_snapshot.document_offsets,
+                    "base_offsets": base_snapshot.document_offsets,
+                    "base_metadata": base_snapshot.document_metadata,
+                }
+                if base_snapshot is not None
+                else {}
+            ),
+        )
         empty_forward = DeltaForwardIndex(generation_id, ForwardIndex())
         empty_inverted = DeltaInvertedIndex(generation_id, InvertedIndex())
         return cls(

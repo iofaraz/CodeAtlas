@@ -1160,7 +1160,11 @@ class GenerationPublisher:
                     raise PublicationError("generation chain has no base parent")
         finally:
             connection.close()
-        snapshot = DeltaGenerationSnapshot.from_base(self.store.data_root, generation_id="base")
+        snapshot = DeltaGenerationSnapshot.from_base(
+            self.store.data_root,
+            generation_id="base",
+            base_snapshot=self.store._base_snapshot,
+        )
         for generation_id, parent_id, relative, digest in reversed(chain):
             if snapshot.generation_id != parent_id:
                 raise PublicationError("generation metadata parent chain is inconsistent")

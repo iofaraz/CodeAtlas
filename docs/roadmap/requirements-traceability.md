@@ -20,45 +20,45 @@ that every required feature is implemented and tested.
 | FR-05 | Barrel partitioning | 4 | Partition retrieval tests |
 | FR-06 | Single-word search | 5 | Search test cases |
 | FR-07 | Multi-word search | 5 | Multi-term query tests |
-| FR-08 | Relevance ranking | 5 | Deterministic weighted TF-IDF ordering tests; relevance evaluation remains pending |
-| FR-09 | Metadata-based ranking | 5 | Not implemented: current ranker uses title/body/tag TF-IDF only |
+| FR-08 | Relevance ranking | 5 | Weighted title/body/tag TF-IDF plus bounded metadata contribution; relevance evaluation remains pending |
+| FR-09 | Metadata-based ranking | 5 | Stack Exchange score and view count affect keyword ranking; ranker and service/store regression tests |
 | FR-10 | Semantic search | 6 | Deterministic retrieval tests; real-model quality evaluation remains pending |
 | FR-11 | Trie autocomplete | 7 | Trie, service, and API tests |
-| FR-12 | 3–5 suggestions | 7 | Endpoint supports a configurable limit; defaults to 5, API permits 1–50 |
+| FR-12 | 3–5 suggestions | 7 | Frontend requests 5; endpoint permits 1–50; startup warms Trie and UI debounce is 40 ms |
 | FR-13 | Dynamic document addition | 8 | Ingestion tests |
-| FR-14 | JSON input | 8 | JSON ingestion tests |
-| FR-15 | Plain-text input | 8 | Text ingestion tests |
-| FR-16 | Manual document input | 8/9 | Submission API and adapter tests; browser acceptance unverified |
-| FR-17 | Non-blocking index updates | 8 | Generation/snapshot and concurrency tests |
+| FR-14 | JSON input | 8/9 | Structured API plus browser JSON file import; parser tests cover Stack Exchange and processed CodeAtlas records |
+| FR-15 | Plain-text input | 8/9 | Text API plus browser `.txt` file import; text ingestion tests |
+| FR-16 | Manual document input | 8/9 | Structured/text UI forms and API tests; browser acceptance unverified |
+| FR-17 | Non-blocking index updates | 8 | Submission indexing is offloaded from the ASGI event loop; API regression test and generation concurrency tests |
 | FR-18 | Professional frontend | 9 | Frontend build/type/lint and API adapter tests; browser acceptance unverified |
 
 ## 3. Performance Requirements
 
 | ID | Requirement | Target | Verification |
 |---|---|---|---|
-| PR-01 | Single-word search | Under 500 ms | Latency measurement |
-| PR-02 | Five-word search | Under 1.5 seconds | Latency measurement |
-| PR-03 | Autocomplete | Under 100 ms | Latency measurement |
+| PR-01 | Single-word search | Under 500 ms | 318.7 ms live API after startup warm-up; 86.3 ms median across direct warmed service calls |
+| PR-02 | Five-word search | Under 1.5 seconds | 281.6 ms live API after startup warm-up; 279.5 ms median across direct warmed service calls |
+| PR-03 | Autocomplete | Under 100 ms | 22.5 ms live API plus 40 ms UI debounce; parallel-load timing is higher |
 | PR-04 | New document indexing | Within 1 minute | Indexing benchmark |
-| PR-05 | RAM below 100,000 documents | At most 2 GB | Memory profiling |
-| PR-06 | RAM above 100,000 documents | At most 4 GB | Memory profiling |
+| PR-05 | RAM below 100,000 documents | At most 2 GB | Uvicorn process working set measured at 310.7 MiB with 50,083 documents and semantic artifacts loaded |
+| PR-06 | RAM above 100,000 documents | At most 4 GB | Not verified; no >100,000-document corpus is available |
 
 ## 4. Dataset Requirements
 
 | ID | Requirement | Verification |
 |---|---|---|
 | DR-01 | At least 45,000 distinct documents | Count processed documents |
-| DR-02 | Median document length at least 100 words | Calculate median |
-| DR-03 | At least two metadata fields contribute to ranking | Inspect ranking implementation and test |
+| DR-02 | Median document length at least 100 words | 124 whitespace-separated title/body words; tokenizer median is 130 tokens |
+| DR-03 | At least two metadata fields contribute to ranking | Community score and view count terms in ranker, with ranking and end-to-end wiring tests |
 
 Phase 2 verification:
 - DR-01: **Satisfied** - 50,083 distinct question documents were processed.
-- DR-02: **Interpretation pending** - median title-plus-body tokenizer
-  length is 130 tokens; median whitespace-separated word count is 124
-  words. The whitespace-based result exceeds 100 under that explicit
-  interpretation, but instructor confirmation of the intended counting
-  rule is still required.
-- DR-03: **Pending** - ranking is outside Phase 2 scope.
+- DR-02: **Satisfied for the recorded word-count definition** - median
+  whitespace-separated title-plus-body length is 124 words. Token count is
+  130; the project records both measurements because tokenization is not the
+  same as word counting.
+- DR-03: **Satisfied** - keyword ranking uses Stack Exchange community score
+  and view count in addition to term frequency and field weights.
 
 ## 5. Development Requirements
 
@@ -66,9 +66,9 @@ Phase 2 verification:
 |---|---|---|
 | DEV-01 | Core algorithms implemented by the team | Code review |
 | DEV-02 | Indexing structures stored in files | Inspect storage implementation |
-| DEV-03 | GitHub version control | Review repository history |
-| DEV-04 | Complete technical documentation | Documentation review |
-| DEV-05 | Deployment | Verify public application |
+| DEV-03 | GitHub version control | 163 commits and four recorded author identities; group roster is unavailable for membership matching |
+| DEV-04 | Complete technical documentation | Architecture, contracts, phase reports, provenance, and this requirements audit; project proposal document is absent |
+| DEV-05 | Deployment | Not complete: no public deployment or URL is configured |
 
 ## 6. Status Definitions
 
@@ -87,26 +87,25 @@ Phase 2 verification:
 | Initial Document model | Complete |
 | Dataset processing | Complete |
 | Core indexing structures | Complete; full-corpus build and cross-index verification passed |
-| Search and ranking | Implemented and deterministically tested; metadata ranking and quality evaluation remain pending |
+| Search and ranking | Keyword metadata ranking implemented and tested; relevance-quality evaluation remains pending |
 | Semantic search | Implemented and deterministically tested; real pretrained model, real-data integration, and quality remain unverified |
 | Autocomplete | Implemented and deterministically tested; real-Lexicon performance remains unverified |
 | Dynamic content addition | Implemented and deterministically/API tested; performance target unverified |
-| Frontend | Implemented and API integrated; browser acceptance unverified |
-| Performance verification | In progress; project latency and memory targets remain unverified |
-| Deployment | Not Started |
+| Frontend | Implemented with file import and API integration; browser acceptance unverified |
+| Performance verification | Single/five-word search, autocomplete, and under-100k process memory measured on this machine; concurrent load and >100k memory remain open |
+| Dataset attribution | License provenance documented; exact dump release and per-author attribution are not verified |
+| Deployment | Not Started; no public URL |
 
 Only requirements that have been implemented and
 verified should be marked Complete.
 
-The latest full-suite result recorded in the root README is **964 passed, 7
-skipped**. The Phase 8 contract records an earlier **961 passed, 7 skipped**
-run, and older Phase 6/7 notes record **791 passed, 7 skipped**. These are
-historical results from different runs, not a single run. The skips are
-opt-in real-data integration tests. Deterministic tests do not verify
-pretrained-model quality, browser acceptance, or production performance. The
-frontend adapter suite has 9 tests; the focused backend submission/API/CORS run
-has 19 tests. See the frontend integration phase report for the recorded
-checks and their limits.
+The latest full-suite result is **985 passed, 7 skipped**. The skips are
+opt-in real-data integration tests. The frontend adapter suite has 14 tests;
+typecheck, lint, and production build passed. The live latency and memory
+results are machine-specific and do not establish production behavior,
+semantic relevance quality, or browser acceptance. See
+[the complete requirements audit](../requirements-audit.md) for measurements
+and remaining gaps.
 
 ## 8. Phase 3 Full-Dataset Verification
 

@@ -179,6 +179,30 @@ def test_ranker_receives_requested_limit():
     )
 
 
+def test_ranker_receives_metadata_for_all_keyword_candidates():
+    dependencies = make_dependencies()
+    processed, terms, candidates, ranked, results = configure_successful_workflow(dependencies)
+    metadata = {candidate.doc_id: {"score": 4, "view_count": 9} for candidate in candidates}
+    document_store = Mock()
+    document_store.get_metadata_many.return_value = metadata
+    dependencies["document_store"] = document_store
+    dependencies["ranker"].rank.side_effect = None
+    dependencies["ranker"].rank.return_value = ranked
+    service, _ = make_service(dependencies, total_documents=6)
+
+    assert service.search("alpha beta", limit=2) == results
+    document_store.get_metadata_many.assert_called_once_with(
+        [candidate.doc_id for candidate in candidates]
+    )
+    dependencies["ranker"].rank.assert_called_once_with(
+        candidates,
+        terms,
+        6,
+        2,
+        metadata_by_doc_id=metadata,
+    )
+
+
 @pytest.mark.parametrize("query", [None, 42, ["alpha"]])
 def test_rejects_non_string_queries(query):
     service, dependencies = make_service()

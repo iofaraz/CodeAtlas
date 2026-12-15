@@ -12,13 +12,9 @@ from backend.search_engine.indexing.barrels import (
     BarrelMetadata,
     BarrelStorage,
 )
-from backend.search_engine.indexing.lexicon import Lexicon
-from backend.search_engine.dynamic_state import DynamicStateStore
-from backend.search_engine.indexing.generation_publication import GenerationPublisher
 from backend.search_engine.query import LexiconLookup, QueryProcessor
 from backend.search_engine.search import (
     CandidateRetriever,
-    DocumentStore,
     Ranker,
     ResultHydrator,
     SearchService,
@@ -52,18 +48,19 @@ class SearchResponse(BaseModel):
 def build_search_service() -> SearchService:
     """Load configured index data and construct the search dependencies."""
     root = configured_data_root()
+    from backend.app.runtime import get_generation_publisher
 
-    documents_path = root / "data" / "processed" / "documents.jsonl"
+    publisher = get_generation_publisher(root)
+    snapshot = publisher.load_active()
     barrels_directory = root / "indexes" / "barrels"
-    lexicon = Lexicon.load(root)
     barrel_metadata = BarrelMetadata.load(
         barrels_directory / DEFAULT_METADATA_FILENAME
     )
     barrel_storage = BarrelStorage(barrels_directory)
-    document_store = DocumentStore(documents_path)
-    # The publisher reads its active pointer at request time; the cached service
-    # therefore never holds a process-wide generation snapshot.
-    dynamic_state = DynamicStateStore(root)
+    # Reuse the publisher's validated snapshot instead of loading the 50k-row
+    # corpus and Lexicon a second time. The publisher still captures the active
+    # generation at request time; this object is only a fallback reader.
+    document_store = snapshot.document_store
 
     return SearchService(
         query_processor=QueryProcessor(),
@@ -71,12 +68,12 @@ def build_search_service() -> SearchService:
         candidate_retriever=CandidateRetriever(),
         ranker=Ranker(),
         result_hydrator=ResultHydrator(),
-        lexicon=lexicon,
+        lexicon=snapshot.base_lexicon,
         barrel_storage=barrel_storage,
         barrel_metadata=barrel_metadata,
         document_store=document_store,
         total_documents=document_store.document_count,
-        generation_publisher=GenerationPublisher(dynamic_state),
+        generation_publisher=publisher,
     )
 
 

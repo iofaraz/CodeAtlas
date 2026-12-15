@@ -42,7 +42,12 @@ def test_weighted_tf_uses_default_field_weights():
         total_documents=5,
     )
 
-    assert result == [RankedDocument(1, 17.0)]
+    expected_tf = (
+        3 * (1 + math.log(2))
+        + (1 + math.log(3))
+        + 2 * (1 + math.log(4))
+    )
+    assert result == [RankedDocument(1, expected_tf)]
 
 
 def test_combines_contributions_from_multiple_query_terms():
@@ -51,7 +56,10 @@ def test_combines_contributions_from_multiple_query_terms():
         [query_term(1, 1), query_term(2, 5)],
         total_documents=10,
     )
-    expected_score = 3 * (math.log(11 / 2) + 1) + 2 * (math.log(11 / 6) + 1)
+    expected_score = (
+        3 * (math.log(11 / 2) + 1)
+        + (1 + math.log(2)) * (math.log(11 / 6) + 1)
+    )
 
     assert result == [RankedDocument(1, expected_score)]
 
@@ -81,7 +89,12 @@ def test_custom_field_weights():
         total_documents=1,
     )
 
-    assert result == [RankedDocument(1, 23.0)]
+    expected_tf = (
+        0.5 * (1 + math.log(2))
+        + 2 * (1 + math.log(3))
+        + 4 * (1 + math.log(4))
+    )
+    assert result == [RankedDocument(1, expected_tf)]
 
 
 def test_sorts_by_descending_score():
@@ -105,6 +118,39 @@ def test_equal_scores_are_tied_by_ascending_document_id():
     )
 
     assert results == [RankedDocument(2, 1.0), RankedDocument(9, 1.0)]
+
+
+def test_community_score_and_views_contribute_to_keyword_ranking():
+    candidates = [
+        candidate(1, posting(1, body_tf=1)),
+        candidate(2, posting(1, body_tf=1)),
+    ]
+
+    results = Ranker().rank(
+        candidates,
+        [query_term(1, 1)],
+        total_documents=10,
+        metadata_by_doc_id={
+            1: {"score": 0, "view_count": 0},
+            2: {"score": 20, "view_count": 1000},
+        },
+    )
+
+    assert [result.doc_id for result in results] == [2, 1]
+    assert results[0].score > results[1].score
+
+
+def test_sublinear_tf_keeps_title_matches_ahead_of_repetition_in_a_long_body():
+    exact_title = candidate(1, posting(1, title_tf=1), posting(2, title_tf=1))
+    repeated_body = candidate(2, posting(1, body_tf=6), posting(2, body_tf=6))
+
+    results = Ranker().rank(
+        [repeated_body, exact_title],
+        [query_term(1, 2), query_term(2, 2)],
+        total_documents=10,
+    )
+
+    assert [result.doc_id for result in results] == [1, 2]
 
 
 def test_limit_is_applied_after_sorting():

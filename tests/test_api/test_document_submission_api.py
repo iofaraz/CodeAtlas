@@ -1,6 +1,7 @@
 """Document submission HTTP contracts and bounded request parsing."""
 import asyncio
 import json
+import threading
 from collections import Counter
 from types import SimpleNamespace
 
@@ -72,6 +73,36 @@ def test_structured_and_text_routes_return_indexed_with_semantic_pending(client)
     assert structured.json()["search_visibility"]["autocomplete"] == "ready"
     assert structured.json()["search_visibility"]["semantic"] == "pending_full_lsa_refresh"
     assert text.json()["doc_id"] != structured.json()["doc_id"]
+
+
+def test_submission_indexing_runs_off_the_asgi_event_loop():
+    from types import SimpleNamespace
+
+    app = FastAPI()
+    thread_ids = {}
+
+    @app.middleware("http")
+    async def record_event_loop_thread(request, call_next):
+        thread_ids["event_loop"] = threading.get_ident()
+        return await call_next(request)
+
+    class RecordingSubmissionService:
+        def submit(self, _payload, *, mode):
+            thread_ids["indexing"] = threading.get_ident()
+            return SimpleNamespace(
+                status_code=201,
+                body={"status": "indexed", "mode": mode},
+            )
+
+    app.state.submission_service = RecordingSubmissionService()
+    app.include_router(router)
+
+    response = TestClient(app).post(
+        "/api/documents", json={"title": "example", "body": "content"}
+    )
+
+    assert response.status_code == 201
+    assert thread_ids["indexing"] != thread_ids["event_loop"]
 
 
 def test_http_errors_use_stable_error_envelopes(client):

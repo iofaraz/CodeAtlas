@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { classifySubmissionError, SubmissionApiError, submitStructuredDocument, submitTextDocument } from "@/lib/api";
+import { documentPayloadFromJsonFile } from "@/lib/document-file";
 
 type Format = "structured" | "text";
 interface Attempt {
@@ -48,6 +49,34 @@ export default function DocumentSubmission({ onBack, onSearchSubmitted }: {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const currentAttempt = useRef<Attempt | null>(null);
   const pending = feedback?.kind === "pending";
+
+  const importFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    try {
+      const contents = await file.text();
+      if (format === "structured") {
+        if (extension !== "json") {
+          throw new Error("Choose a JSON file containing one document object.");
+        }
+        setJsonText(JSON.stringify(documentPayloadFromJsonFile(contents), null, 2));
+      } else {
+        if (extension !== "txt") throw new Error("Choose a plain-text .txt file.");
+        setText(contents);
+        setTitle(file.name.replace(/\.txt$/i, "").trim());
+      }
+      currentAttempt.current = null;
+      setFeedback(null);
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        errorKind: "validation",
+        message: error instanceof Error ? error.message : "The selected file could not be read.",
+      });
+    }
+  };
 
   const sendAttempt = async (attempt: Attempt, forceNewKey = false) => {
     const actualAttempt = forceNewKey ? { ...attempt, key: createIdempotencyKey() } : attempt;
@@ -144,6 +173,22 @@ export default function DocumentSubmission({ onBack, onSearchSubmitted }: {
           <button type="button" disabled={pending || submitting} aria-pressed={format === "text"} onClick={() => { setFormat("text"); clearFeedback(); }} className={`rounded-sm border px-3 py-1.5 text-label ${format === "text" ? "border-border bg-page text-primary" : "border-transparent text-secondary"}`}>Plain text</button>
         </div>
 
+        <label className="mt-4 block text-label text-primary">
+          Import a {format === "structured" ? "JSON" : "plain-text"} file
+          <input
+            type="file"
+            accept={format === "structured" ? ".json,application/json" : ".txt,text/plain"}
+            onChange={importFile}
+            disabled={pending || submitting}
+            className="mt-2 block w-full text-caption text-secondary file:mr-3 file:rounded-md file:border file:border-border-strong file:bg-page file:px-3 file:py-2 file:text-label file:text-primary"
+          />
+          <span className="mt-1 block text-caption text-secondary">
+            {format === "structured"
+              ? "Choose one JSON document object. Review it below before submitting."
+              : "The file name becomes the title. Review its text below before submitting."}
+          </span>
+        </label>
+
         <form onSubmit={submit} className="mt-5 space-y-4">
           {format === "structured" ? (
             <label className="block text-label text-primary">
@@ -207,7 +252,7 @@ export default function DocumentSubmission({ onBack, onSearchSubmitted }: {
             )}
           </section>
         )}
-        <p className="mt-6 text-caption text-secondary">The backend enforces content limits and validation. No file upload or batch import is performed.</p>
+        <p className="mt-6 text-caption text-secondary">Imported files are read in this browser and submitted as one document. The backend enforces content limits and validation; batch import is not supported.</p>
       </div>
     </main>
   );

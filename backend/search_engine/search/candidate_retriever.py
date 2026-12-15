@@ -42,8 +42,9 @@ class CandidateRetriever:
         if any(not isinstance(query_term, QueryTerm) for query_term in query_terms):
             raise TypeError("query_terms must contain only QueryTerm instances")
         load_barrels_for_terms = getattr(storage, "load_barrels_for_terms", None)
-        if not callable(load_barrels_for_terms):
-            raise TypeError("storage must provide load_barrels_for_terms")
+        load_records_for_term_ids = getattr(storage, "load_records_for_term_ids", None)
+        if not callable(load_barrels_for_terms) and not callable(load_records_for_term_ids):
+            raise TypeError("storage must provide a barrel term loader")
         if metadata is None:
             raise TypeError("metadata must be a BarrelMetadata instance")
         if not query_terms:
@@ -51,7 +52,10 @@ class CandidateRetriever:
 
         term_ids = list(dict.fromkeys(query_term.term_id for query_term in query_terms))
         requested_term_ids = set(term_ids)
-        loaded_barrels = load_barrels_for_terms(term_ids, metadata)
+        if callable(load_records_for_term_ids):
+            loaded_barrels = load_records_for_term_ids(term_ids, metadata)
+        else:
+            loaded_barrels = load_barrels_for_terms(term_ids, metadata)
 
         document_matches: dict[int, dict[int, CandidatePosting]] = {}
 

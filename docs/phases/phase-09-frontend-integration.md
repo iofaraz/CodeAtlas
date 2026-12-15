@@ -67,22 +67,17 @@ optional.
 ## Verification record
 
 The latest frontend checks passed `npm run typecheck`, `npm run lint`, and
-`npm run build`; the Node API adapter suite reported 10 passing tests. The
-backend API, configuration, CORS, and autocomplete API focused suite reported
-54 passing tests. Pytest emitted a cache-directory permission warning, but the
-suite passed. An earlier focused submission/CORS run reported 19 passing
-tests. An isolated-root live HTTP workflow through the frontend adapter verified:
+`npm run build`; the Node API adapter suite reported 14 passing tests. The
+complete backend suite reported 985 passed and 7 skipped. An isolated-root live
+HTTP workflow through the frontend adapter verified:
 
 - structured JSON success (`201`), unchanged same-key replay (`200`), duplicate
   content (`200`), and plain-text JSON submission (`201`);
 - same key with a different request (`409`) and invalid content (`422`);
 - allowed local CORS preflight (`200`) and rejection of an unconfigured origin.
 
-The latest full backend result recorded in the root README is 964 passed and 7
-skipped. The Phase 8 contract records 961 passed and 7 skipped from its earlier
-acceptance run; older Phase 6/7 notes record 791 passed and 7 skipped. These
-are distinct historical runs, not one combined result. The skipped tests are
-opt-in real-data integrations.
+The skipped tests are opt-in real-data integrations. Earlier phase documents
+contain historical suite counts from their respective verification dates.
 
 No browser-level acceptance result is recorded. The isolated HTTP workflow is
 not a substitute for testing the rendered UI, keyboard interactions, browser

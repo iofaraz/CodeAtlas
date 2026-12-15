@@ -39,6 +39,21 @@ def test_duplicate_insertion_does_not_duplicate_and_updates_df():
     assert trie.search_prefix("tr") == ["tree"]
 
 
+def test_prefix_rank_cache_is_lazy_bounded_and_invalidated_by_insert():
+    trie = Trie(cache_size=2)
+    for index in range(300):
+        trie.insert(f"term{index:03d}", index + 1)
+
+    assert trie._prefix_cache == {}
+    for index in range(300):
+        assert trie.search_prefix(f"term{index:03d}", 1) == [f"term{index:03d}"]
+    assert len(trie._prefix_cache) == 256
+
+    trie.insert("term000", 1000)
+    assert not trie._prefix_cache
+    assert trie.search_prefix("term", 1) == ["term000"]
+
+
 def test_get_df_missing():
     trie = build([("tree", 3)])
     assert trie.get_df("tre") is None

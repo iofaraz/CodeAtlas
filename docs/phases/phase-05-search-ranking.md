@@ -84,7 +84,11 @@ The default field weights are title `3.0`, body `1.0`, and tags `2.0`.
 For each query term present in a candidate:
 
 ```text
-TF_weighted = 3.0 × title_tf + 1.0 × body_tf + 2.0 × tag_tf
+sublinear_tf(tf) = 0,                 when tf = 0
+                   1 + ln(tf),        when tf > 0
+TF_weighted = 3.0 × sublinear_tf(title_tf)
+            + 1.0 × sublinear_tf(body_tf)
+            + 2.0 × sublinear_tf(tag_tf)
 IDF = log((N + 1) / (DF + 1)) + 1
 Score(d, q) = sum(TF_weighted(t, d) × IDF(t))
 ```
@@ -92,11 +96,26 @@ Score(d, q) = sum(TF_weighted(t, d) × IDF(t))
 `N` is the total document count supplied to the ranker, and `DF` is the
 Lexicon document frequency for that term. `log` is the natural logarithm
 (`math.log`). A document score is the sum of contributions from its matching
-query terms. The ranker sorts by descending score, then ascending `doc_id`
-for ties; an optional result limit is applied after sorting.
+query terms. The ranker adds a bounded popularity contribution from two
+Stack Exchange metadata fields:
+
+```text
+Metadata(d) = 0.05 × sign(score) × log(1 + abs(score))
+            + 0.01 × log(1 + view_count)
+Final(d, q) = Score(d, q) + Metadata(d)
+```
+
+The sublinear TF transform limits the advantage from repeating a term many
+times in a long body while preserving the original contribution for one
+occurrence. Community score and views can then break close relevance ties.
+Missing values default to zero. The ranker sorts by descending final score,
+then ascending `doc_id`; an optional
+result limit is applied after sorting. Metadata is held in a small in-memory
+index alongside document offsets, so ranking candidates does not parse their
+full bodies.
 
 The implemented formula does not apply document-length normalization,
-query-coverage bonuses, or popularity/date weighting.
+query-coverage bonuses, creation-date weighting, or token-proximity scoring.
 
 ## 6. Result Hydration
 
@@ -209,8 +228,9 @@ Historical verification recorded when the Phase 5 report was prepared:
 - The three API test modules together: **32 passed**.
 - `git diff --check`: passed.
 
-Later repository records report separate full-suite runs of 961 passed, 7
-skipped (Phase 8 acceptance) and 964 passed, 7 skipped (root README). Do not
+Later historical repository records report separate full-suite runs of 961
+passed, 7 skipped (Phase 8 acceptance) and 964 passed, 7 skipped (root README
+at that time). The latest runtime-repair run is 985 passed, 7 skipped. Do not
 interpret the older 791/7 result above as the current suite result.
 
 The seven skips are opt-in real-data integration tests. Real pretrained-model
@@ -233,9 +253,9 @@ correctness checks, not performance measurements.
 - Phase 5 retrieval is exact keyword matching with OR candidate retrieval;
   phrase and proximity retrieval are not implemented. Semantic and hybrid
   modes are added by Phase 6 integration and are documented in its report.
-- The ranker uses only title, body, and tag term frequencies with the formula
-  above. Document length, query coverage, Stack Exchange score, view count,
-  and creation date do not affect ranking.
+- Keyword ranking combines title/body/tag term frequencies with Stack Exchange
+  score and view count. Document length, query coverage, creation date, and
+  token proximity do not affect ranking.
 - No latency or memory benchmarks are recorded for the search pipeline.
 - `DocumentStore` and the loaded Lexicon are in-memory lookup structures;
   this implementation does not provide incremental index updates.
@@ -243,5 +263,5 @@ correctness checks, not performance measurements.
 - Autocomplete belongs to Phase 7. Frontend integration is planned in Phase 9
   and is not present in the current repository.
 
-The broader roadmap item for popularity or date-based metadata ranking remains
-outside the implemented Phase 5 ranking formula.
+Date-based metadata ranking remains outside the implemented Phase 5 ranking
+formula.

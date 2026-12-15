@@ -11,6 +11,7 @@ import {
   submitStructuredDocument,
   submitTextDocument,
 } from "./api.ts";
+import { documentPayloadFromJsonFile } from "./document-file.ts";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -29,6 +30,46 @@ test("maps backend results without inventing unsupported metadata", () => {
   assert.equal("votes" in mapped.results[0], false);
   assert.equal("views" in mapped.results[0], false);
   assert.equal("createdAt" in mapped.results[0], false);
+});
+
+test("converts Stack Exchange and processed JSON file records to the submission contract", () => {
+  assert.deepEqual(documentPayloadFromJsonFile(JSON.stringify({
+    Id: 42,
+    Title: "Tree traversal",
+    Body: "A body",
+    Tags: "<trees><python>",
+    Score: 12,
+    ViewCount: 450,
+    CreationDate: "2012-03-17T06:00:44.033",
+  })), {
+    title: "Tree traversal",
+    body: "A body",
+    tags: ["trees", "python"],
+    metadata: {
+      score: 12,
+      view_count: 450,
+      creation_date: "2012-03-17T06:00:44.033Z",
+    },
+  });
+
+  assert.deepEqual(documentPayloadFromJsonFile(JSON.stringify({
+    title: "Processed",
+    body: "Content",
+    tags: [],
+    score: 2,
+    view_count: 3,
+    title_tokens: ["ignored derived data"],
+  })), {
+    title: "Processed",
+    body: "Content",
+    tags: [],
+    metadata: { score: 2, view_count: 3 },
+  });
+});
+
+test("rejects malformed and multi-record JSON imports", () => {
+  assert.throws(() => documentPayloadFromJsonFile("{"), /not valid JSON/);
+  assert.throws(() => documentPayloadFromJsonFile("[]"), /one document object/);
 });
 
 test("uses the local API default and rejects empty or malformed API origins", () => {
@@ -55,6 +96,19 @@ test("sends supported search parameters and maps response", async () => {
   assert.equal(url.pathname, "/api/search");
   assert.deepEqual(Object.fromEntries(url.searchParams), { q: "a tree", limit: "7", mode: "semantic" });
   assert.deepEqual(result.results, []);
+});
+
+test("sends each backend-supported search mode without changing the keyword contract", async () => {
+  const modes = ["keyword", "semantic", "hybrid"] as const;
+  const requestedModes: string[] = [];
+  globalThis.fetch = async (input) => {
+    requestedModes.push(new URL(String(input)).searchParams.get("mode") ?? "");
+    return new Response(JSON.stringify({ query: "tree", total: 0, results: [] }), { status: 200 });
+  };
+  for (const mode of modes) {
+    await searchQuestions({ query: "tree", mode });
+  }
+  assert.deepEqual(requestedModes, modes);
 });
 
 test("reports API status errors and network failures", async () => {
@@ -85,8 +139,22 @@ test("maps autocomplete contract and rejects malformed JSON shapes", async () =>
   };
   assert.deepEqual(await getSuggestions("tr"), ["tree"]);
   assert.equal(new URL(requested).pathname, "/api/autocomplete");
+  assert.equal(new URL(requested).searchParams.get("limit"), "5");
   globalThis.fetch = async () => new Response("{}", { status: 200 });
   await assert.rejects(getSuggestions("tr"), /autocomplete API returned an invalid response/);
+});
+
+test("reports autocomplete HTTP errors and supports aborting stale requests", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ detail: "autocomplete is not available" }), { status: 503 });
+  await assert.rejects(getSuggestions("tr"), /autocomplete is not available/);
+
+  const controller = new AbortController();
+  globalThis.fetch = async (_input, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+  });
+  const pending = getSuggestions("tree", 5, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, (error: unknown) => error instanceof Error && error.name === "AbortError");
 });
 
 test("constructs structured and text submissions with stable idempotency keys", async () => {

@@ -94,6 +94,8 @@ class _BaseSnapshot:
     base_identity: str
     document_count: int
     maximum_document_id: int
+    document_offsets: dict[int, int]
+    document_metadata: dict[int, dict[str, int]]
     lexicon: Lexicon
     base_fingerprints: list[tuple[int, str]]
 
@@ -189,8 +191,18 @@ class DynamicStateStore:
         self.marker_path = self.data_root / INITIALIZED_MARKER
         self.busy_timeout_ms = busy_timeout_ms
 
-        # Validate the complete base inputs before creating allocator state.
-        snapshot = _load_base_snapshot(self.data_root)
+        # A new allocator performs full corpus/Lexicon cross-validation. Once
+        # initialized, verify immutable base bytes against the identity already
+        # recorded in SQLite and reconstruct only the document offset index.
+        # This avoids re-tokenizing the entire corpus on every service instance
+        # or process restart while still detecting changed source artifacts.
+        if self.database_path.is_file() and self.marker_path.is_file():
+            snapshot = _load_existing_base_snapshot(
+                self.data_root, self.database_path
+            )
+        else:
+            snapshot = _load_base_snapshot(self.data_root)
+        self._base_snapshot = snapshot
         self._base_identity = snapshot.base_identity
         self._initialize(snapshot)
 
@@ -1180,11 +1192,16 @@ def _load_base_snapshot(data_root: Path) -> _BaseSnapshot:
     seen_doc_ids: set[int] = set()
     observed_document_frequencies: Counter[str] = Counter()
     fingerprints: list[tuple[int, str]] = []
+    document_offsets: dict[int, int] = {}
+    document_metadata: dict[int, dict[str, int]] = {}
     maximum_document_id = 0
     document_count = 0
+    byte_offset = 0
     try:
         with documents_path.open("rb") as source:
             for line_number, line in enumerate(source, start=1):
+                line_offset = byte_offset
+                byte_offset += len(line)
                 corpus_digest.update(line)
                 if not line.strip():
                     continue
@@ -1266,6 +1283,11 @@ def _load_base_snapshot(data_root: Path) -> _BaseSnapshot:
                         )
                     observed_document_frequencies[term] += 1
                 seen_doc_ids.add(doc_id)
+                document_offsets[doc_id] = line_offset
+                document_metadata[doc_id] = {
+                    "score": _integer_metadata(document.get("score", 0), "score"),
+                    "view_count": _integer_metadata(document.get("view_count", 0), "view_count"),
+                }
                 maximum_document_id = max(maximum_document_id, doc_id)
                 document_count += 1
                 fingerprints.append((doc_id, _fingerprint_base_document(document)))
@@ -1316,8 +1338,129 @@ def _load_base_snapshot(data_root: Path) -> _BaseSnapshot:
         base_identity=base_identity,
         document_count=document_count,
         maximum_document_id=maximum_document_id,
+        document_offsets=document_offsets,
+        document_metadata=document_metadata,
         lexicon=lexicon,
         base_fingerprints=sorted(fingerprints),
+    )
+
+
+def _load_existing_base_snapshot(data_root: Path, database_path: Path) -> _BaseSnapshot:
+    """Verify an existing base by content digest without repeating token checks."""
+    documents_path = data_root / "data" / "processed" / "documents.jsonl"
+    lexicon_path = data_root / "indexes" / "lexicon" / "lexicon.jsonl"
+    try:
+        uri = database_path.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(uri, uri=True)
+        try:
+            values = {
+                row[0]: row[1]
+                for row in connection.execute("SELECT key, value FROM state_meta")
+            }
+        finally:
+            connection.close()
+    except (OSError, sqlite3.DatabaseError) as error:
+        raise StateDatabaseCorruptError(
+            f"cannot read initialized allocator metadata: {error}"
+        ) from error
+
+    if values.get("schema_version") != str(SCHEMA_VERSION):
+        raise StateDatabaseCorruptError("allocator schema version is missing or unsupported")
+    if not documents_path.is_file() or not lexicon_path.is_file():
+        raise BaseIdentityMismatchError("initialized allocator base artifacts are missing")
+
+    try:
+        lexicon = Lexicon.load(data_root)
+        lexicon_digest = hashlib.sha256()
+        with lexicon_path.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                lexicon_digest.update(chunk)
+
+        corpus_digest = hashlib.sha256()
+        document_offsets: dict[int, int] = {}
+        document_metadata: dict[int, dict[str, int]] = {}
+        maximum_document_id = 0
+        byte_offset = 0
+        with documents_path.open("rb") as source:
+            for line_number, line in enumerate(source, start=1):
+                line_offset = byte_offset
+                byte_offset += len(line)
+                corpus_digest.update(line)
+                if not line.strip():
+                    continue
+                try:
+                    document = json.loads(line)
+                except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                    raise BaseIdentityMismatchError(
+                        f"base corpus line {line_number} is invalid JSON"
+                    ) from error
+                doc_id = document.get("doc_id") if isinstance(document, dict) else None
+                if isinstance(doc_id, bool) or not isinstance(doc_id, int) or doc_id <= 0:
+                    raise BaseIdentityMismatchError(
+                        f"base corpus line {line_number} has an invalid doc_id"
+                    )
+                if doc_id in document_offsets:
+                    raise BaseIdentityMismatchError(
+                        f"base corpus contains duplicate doc_id {doc_id}"
+                    )
+                document_offsets[doc_id] = line_offset
+                document_metadata[doc_id] = {
+                    "score": _integer_metadata(document.get("score", 0), "score"),
+                    "view_count": _integer_metadata(document.get("view_count", 0), "view_count"),
+                }
+                maximum_document_id = max(maximum_document_id, doc_id)
+    except (OSError, ValueError) as error:
+        if isinstance(error, BaseIdentityMismatchError):
+            raise
+        raise BaseIdentityMismatchError(
+            f"cannot validate initialized base artifacts: {error}"
+        ) from error
+
+    document_count = len(document_offsets)
+    root_identity = os.path.normcase(str(data_root.resolve()))
+    corpus_sha256 = corpus_digest.hexdigest()
+    lexicon_sha256 = lexicon_digest.hexdigest()
+    try:
+        recorded_count = int(values["document_count"])
+        recorded_maximum_id = int(values["maximum_document_id"])
+    except (KeyError, ValueError) as error:
+        raise StateDatabaseCorruptError(
+            "allocator metadata is missing valid base corpus dimensions"
+        ) from error
+    if (
+        values.get("root_identity") != root_identity
+        or values.get("corpus_sha256") != corpus_sha256
+        or values.get("lexicon_sha256") != lexicon_sha256
+        or recorded_count != document_count
+        or recorded_maximum_id != maximum_document_id
+    ):
+        raise BaseIdentityMismatchError(
+            "allocator is bound to a different base root/corpus/Lexicon"
+        )
+
+    identity_data = {
+        "root": root_identity,
+        "corpus_sha256": corpus_sha256,
+        "lexicon_sha256": lexicon_sha256,
+        "document_count": document_count,
+        "maximum_document_id": maximum_document_id,
+        "maximum_term_id": max(lexicon.id_to_term, default=0),
+    }
+    base_identity = _fingerprint("codeatlas-base", 1, identity_data)
+    if values.get("base_identity") != base_identity:
+        raise BaseIdentityMismatchError("allocator base identity does not match current artifacts")
+
+    return _BaseSnapshot(
+        root_identity=root_identity,
+        corpus_sha256=corpus_sha256,
+        lexicon_sha256=lexicon_sha256,
+        base_identity=base_identity,
+        document_count=document_count,
+        maximum_document_id=maximum_document_id,
+        document_offsets=document_offsets,
+        document_metadata=document_metadata,
+        lexicon=lexicon,
+        base_fingerprints=[],
     )
 
 
@@ -1340,6 +1483,14 @@ def _fingerprint_base_document(document: dict[str, Any]) -> str:
         "tags": sorted(set(_normalized_tags(document.get("tags", [])))),
     }
     return _fingerprint("codeatlas-content", CONTENT_FINGERPRINT_VERSION, canonical)
+
+
+def _integer_metadata(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise DynamicStateError(f"base document metadata {field!r} must be an integer")
+    if field == "view_count" and value < 0:
+        raise DynamicStateError("base document metadata 'view_count' must be non-negative")
+    return value
 
 
 def _json_dumps(value: dict[str, Any]) -> str:

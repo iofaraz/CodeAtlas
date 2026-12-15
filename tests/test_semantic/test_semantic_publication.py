@@ -280,7 +280,7 @@ def test_published_reference_is_captured_and_not_replaced_by_new_refresh(tmp_pat
         assert provider._load(captured).embedding_generation_id == "base"
 
 
-def test_provider_registers_and_loads_legacy_base_semantic_directory(tmp_path):
+def test_provider_registers_and_loads_legacy_base_semantic_directory(tmp_path, monkeypatch):
     root = tmp_path / "root"
     documents_path = _root(root)
     directory = root / "indexes" / "semantic"
@@ -288,6 +288,16 @@ def test_provider_registers_and_loads_legacy_base_semantic_directory(tmp_path):
     model.save(directory)
     build_document_embeddings(documents_path, directory, model)
     publisher = GenerationPublisher(DynamicStateStore(root))
+    import search_engine.semantic.retriever_provider as provider_module
+
+    original_load = provider_module.load_embeddings
+    loads = []
+
+    def count_loads(path):
+        loads.append(path)
+        return original_load(path)
+
+    monkeypatch.setattr(provider_module, "load_embeddings", count_loads)
     provider = SemanticRetrieverProvider(_provider_service(root, publisher, documents_path))
 
     with publisher.capture_snapshot() as snapshot:
@@ -296,3 +306,4 @@ def test_provider_registers_and_loads_legacy_base_semantic_directory(tmp_path):
         assert reference.artifact_path == "indexes/semantic"
         assert reference.source_generation_id == "base"
         assert provider._load(snapshot).embedding_generation_id == "base"
+    assert len(loads) == 1

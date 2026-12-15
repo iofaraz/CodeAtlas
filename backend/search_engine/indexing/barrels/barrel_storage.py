@@ -20,7 +20,10 @@ Design decisions
 
 import json
 import os
+import re
 import tempfile
+import threading
+from collections import OrderedDict
 from collections import namedtuple
 from pathlib import Path
 
@@ -47,6 +50,8 @@ __all__ = [
 ]
 
 BARREL_FILENAME_TEMPLATE = "barrel_{:05d}.jsonl"
+DEFAULT_LOADED_BARREL_CACHE_SIZE = 8
+_TERM_ID_PREFIX = re.compile(rb'^\s*\{\s*"term_id"\s*:\s*(\d+)\s*,')
 
 # Returned by write_barrel so the metadata manager can record the barrel
 # without re-reading the file.
@@ -60,7 +65,7 @@ BarrelWriteResult = namedtuple(
 class BarrelStorage:
     """Reads and writes barrel JSONL files."""
 
-    def __init__(self, output_directory):
+    def __init__(self, output_directory, *, loaded_barrel_cache_size=DEFAULT_LOADED_BARREL_CACHE_SIZE):
         """
         Args:
             output_directory: directory holding barrel files (str or Path).
@@ -68,6 +73,16 @@ class BarrelStorage:
         """
         self.output_directory = Path(output_directory)
         self._validator = BarrelValidator()
+        if (
+            isinstance(loaded_barrel_cache_size, bool)
+            or not isinstance(loaded_barrel_cache_size, int)
+            or loaded_barrel_cache_size < 0
+        ):
+            raise ValueError("loaded_barrel_cache_size must be a non-negative integer")
+        self._loaded_barrel_cache_size = loaded_barrel_cache_size
+        self._loaded_barrel_cache = OrderedDict()
+        self._loaded_barrel_cache_lock = threading.RLock()
+        self._term_offset_cache = OrderedDict()
 
     # ------------------------------------------------------------------ #
     # Paths
@@ -212,9 +227,28 @@ class BarrelStorage:
             BarrelFileNotFoundError, BarrelFormatError, BarrelValidationError
             (an empty file is a BarrelValidationError).
         """
-        records = list(self.iter_barrel(barrel_path))
+        path = self._check_file_exists(barrel_path)
+        stat = path.stat()
+        cache_key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+        if self._loaded_barrel_cache_size:
+            with self._loaded_barrel_cache_lock:
+                cached = self._loaded_barrel_cache.get(cache_key)
+                if cached is not None:
+                    self._loaded_barrel_cache.move_to_end(cache_key)
+                    return cached
+
+        records = list(self.iter_barrel(path))
         if not records:
-            raise BarrelValidationError("barrel file is empty: %s" % barrel_path)
+            raise BarrelValidationError("barrel file is empty: %s" % path)
+        if self._loaded_barrel_cache_size:
+            with self._loaded_barrel_cache_lock:
+                path_key = cache_key[0]
+                for old_key in list(self._loaded_barrel_cache):
+                    if old_key[0] == path_key:
+                        del self._loaded_barrel_cache[old_key]
+                self._loaded_barrel_cache[cache_key] = records
+                while len(self._loaded_barrel_cache) > self._loaded_barrel_cache_size:
+                    self._loaded_barrel_cache.popitem(last=False)
         return records
 
     def load_barrels_for_terms(self, term_ids, metadata):
@@ -262,6 +296,116 @@ class BarrelStorage:
             barrel_id: self.load_barrel(self.output_directory / filename)
             for barrel_id, filename in selected_files.items()
         }
+
+    def load_records_for_term_ids(self, term_ids, metadata):
+        """Read only requested term records from their sorted JSONL barrels.
+
+        The first access to a barrel builds a compact line-offset map by
+        scanning record headers. Later queries seek directly to the requested
+        posting records instead of deserializing and validating every term in
+        each selected barrel.
+        """
+        if not isinstance(metadata, BarrelMetadata):
+            raise TypeError("metadata must be a loaded BarrelMetadata instance")
+        try:
+            term_ids = sorted(set(term_ids))
+        except TypeError as error:
+            raise BarrelValidationError("term_ids must be an iterable") from error
+        if any(
+            isinstance(term_id, bool) or not isinstance(term_id, int) or term_id <= 0
+            for term_id in term_ids
+        ):
+            raise BarrelValidationError("term IDs must be positive integers")
+
+        requested_by_barrel = {}
+        for term_id in term_ids:
+            barrel_id = (term_id - 1) // metadata.barrel_capacity
+            try:
+                filename = metadata.get_barrel_file(barrel_id)
+            except MetadataValidationError:
+                # Terms allocated after the base Lexicon may not have a base
+                # barrel record; their postings are supplied by the delta.
+                continue
+            requested_by_barrel.setdefault(barrel_id, (filename, []))[1].append(term_id)
+
+        selected = {}
+        for barrel_id, (filename, requested) in requested_by_barrel.items():
+            path = self._check_file_exists(self.output_directory / filename)
+            offsets = self._offsets_for_barrel(path)
+            records = []
+            with path.open("rb") as source:
+                for term_id in requested:
+                    location = offsets.get(term_id)
+                    if location is None:
+                        continue
+                    byte_offset, line_number = location
+                    source.seek(byte_offset)
+                    line = source.readline()
+                    try:
+                        record = json.loads(line)
+                    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                        raise BarrelFormatError(
+                            "invalid JSON on line %d of %s" % (line_number, path)
+                        ) from error
+                    self._validator.validate_record(record, line_number)
+                    if record["term_id"] != term_id:
+                        raise BarrelValidationError(
+                            "term offset index is inconsistent for term_id %d" % term_id
+                        )
+                    records.append(record)
+            selected[barrel_id] = records
+        return selected
+
+    def _offsets_for_barrel(self, path):
+        stat = path.stat()
+        key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+        with self._loaded_barrel_cache_lock:
+            cached = self._term_offset_cache.get(key)
+            if cached is not None:
+                self._term_offset_cache.move_to_end(key)
+                return cached
+
+        offsets = {}
+        previous_term_id = 0
+        with path.open("rb") as source:
+            line_number = 0
+            byte_offset = 0
+            while True:
+                line = source.readline()
+                if not line:
+                    break
+                line_number += 1
+                match = _TERM_ID_PREFIX.match(line)
+                if match is None:
+                    try:
+                        record = json.loads(line)
+                        term_id = record.get("term_id") if isinstance(record, dict) else None
+                    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                        raise BarrelFormatError(
+                            "invalid JSON on line %d of %s" % (line_number, path)
+                        ) from error
+                else:
+                    term_id = int(match.group(1))
+                if (
+                    isinstance(term_id, bool)
+                    or not isinstance(term_id, int)
+                    or term_id <= previous_term_id
+                ):
+                    raise BarrelValidationError(
+                        "term IDs must be positive and strictly increasing in %s" % path
+                    )
+                offsets[term_id] = (byte_offset, line_number)
+                previous_term_id = term_id
+                byte_offset += len(line)
+
+        with self._loaded_barrel_cache_lock:
+            for old_key in list(self._term_offset_cache):
+                if old_key[0] == key[0]:
+                    del self._term_offset_cache[old_key]
+            self._term_offset_cache[key] = offsets
+            while len(self._term_offset_cache) > 16:
+                self._term_offset_cache.popitem(last=False)
+        return offsets
 
     def validate_barrel(self, barrel_path):
         """Validate a barrel file by streaming it (nothing retained in memory).

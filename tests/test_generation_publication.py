@@ -68,6 +68,40 @@ def test_initial_base_pointer_and_publish(tmp_path):
     assert publisher.load_active().document_store.doc_ids() == [4, claim.document_id]
 
 
+def test_base_generation_reuses_allocator_validation_without_a_second_corpus_parse(
+    tmp_path, monkeypatch
+):
+    root = _root(tmp_path / "root")
+    store = DynamicStateStore(root)
+
+    import backend.search_engine.indexing.delta_index as delta_index
+
+    def unexpected_rescan(_path):
+        raise AssertionError("base corpus was parsed again after allocator validation")
+
+    monkeypatch.setattr(delta_index, "iter_base_documents", unexpected_rescan)
+    snapshot = GenerationPublisher(store).load_active()
+
+    assert snapshot.document_store.doc_ids() == [4]
+    assert snapshot.document_store.get_many([4])[4]["title"] == "Base corpus"
+
+
+def test_generation_document_store_exposes_base_ranking_metadata_without_body_reads(tmp_path):
+    root = _root(tmp_path / "root")
+    documents_path = root / "data" / "processed" / "documents.jsonl"
+    document = json.loads(documents_path.read_text(encoding="utf-8"))
+    document["score"] = 8
+    document["view_count"] = 120
+    documents_path.write_text(json.dumps(document) + "\n", encoding="utf-8")
+    # Rebuild the matching Lexicon-free state only after changing corpus bytes.
+    state = DynamicStateStore(root)
+    snapshot = GenerationPublisher(state).load_active()
+
+    assert snapshot.document_store.get_metadata_many([4]) == {
+        4: {"score": 8, "view_count": 120}
+    }
+
+
 def test_publication_state_rolls_back_and_promoted_generation_can_resume(tmp_path, monkeypatch):
     root = _root(tmp_path / "root")
     store = DynamicStateStore(root)

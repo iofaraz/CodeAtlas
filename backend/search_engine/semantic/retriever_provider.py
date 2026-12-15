@@ -36,7 +36,8 @@ class SemanticRetrieverProvider:
         self._ensure_base_reference()
 
     def _ensure_base_reference(self) -> None:
-        if self.publisher.active_semantic_reference() is not None:
+        existing = self.publisher.active_semantic_reference()
+        if existing is not None:
             return
         directory = self.root / "indexes" / "semantic"
         try:
@@ -44,13 +45,21 @@ class SemanticRetrieverProvider:
             model = load_query_model(directory, index.metadata, self.root / "models")
             metadata_path = directory / "embedding_metadata.json"
             metadata_sha = hashlib.sha256(metadata_path.read_bytes()).hexdigest()
-            self.publisher.register_base_semantic_reference(
+            reference = self.publisher.register_base_semantic_reference(
                 model_name=model.name,
                 model_version=model.version,
                 dimension=model.dimension,
                 artifact_directory=directory,
                 metadata_sha256=metadata_sha,
             )
+            retriever = SemanticRetriever(
+                index,
+                model,
+                self.search_service.query_processor,
+                self.search_service.document_store,
+            )
+            key = (reference.artifact_id, reference.model_name, reference.model_version)
+            self._cache[key] = retriever
         except Exception as error:
             raise SemanticUnavailableError("base semantic artifacts are unavailable") from error
 

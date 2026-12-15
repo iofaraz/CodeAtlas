@@ -2,7 +2,7 @@
 
 **Owner:** Asadullah
 
-**Status:** Implemented and integrated in the existing FastAPI application. The deterministic suite covers the Trie, Lexicon loading, persistence, service, and API. Real-Lexicon latency and production performance remain unverified.
+**Status:** Implemented and integrated in the FastAPI application. Startup warms the Lexicon-backed Trie; ranking caches are bounded and lazy. The real-corpus API check returned five suggestions in 22.5 ms after startup, and the frontend waits 40 ms before requesting them.
 
 ## 1. Objective
 
@@ -16,7 +16,7 @@ Phase 3 Lexicon JSONL → lexicon_reader → Trie → AutocompleteService → /a
                                       shared Phase 5 QueryProcessor
 ```
 
-The service is independent of keyword and semantic ranking. It does not write to the Lexicon or assign term IDs. The API lazily loads the Lexicon and caches the service in the running process. `trie_storage.py` can persist a Trie, but the API currently builds from the Lexicon rather than loading that saved file.
+The service is independent of keyword and semantic ranking. It does not write to the Lexicon or assign term IDs. Startup loads the active Lexicon snapshot and builds the Trie before the app accepts traffic. The process caches the service and a bounded set of generation Tries. `trie_storage.py` can persist a Trie, but the API builds from the Lexicon rather than loading the optional saved file.
 
 ## 3. Data structures and behavior
 
@@ -55,7 +55,7 @@ Relevant implementation files are under `backend/search_engine/autocomplete/`; t
 
 ## 6. Testing and verification
 
-Focused autocomplete and API tests use temporary files and deterministic inputs. The historical full-suite result recorded when this phase report was prepared is **791 passed, 7 skipped**; the three API test modules then reported **32 passed**. The root README records a later full-suite run of 964 passed and 7 skipped, and the Phase 8 acceptance record documents an intervening 961/7 run. These are separate historical results. The skips are opt-in real-data integration tests. No real-Lexicon performance result is claimed.
+Focused autocomplete tests use temporary files and deterministic inputs. The full-suite result and live timing are recorded in the requirements audit. The live autocomplete result is one machine-specific sequential check, not a production-load guarantee; parallel-load timing and browser acceptance remain unverified.
 
 The historical synthetic benchmark figures below are retained from an earlier environment and do not verify the current implementation or project performance targets.
 
@@ -77,7 +77,7 @@ Those historical measurements are not reproducible from a benchmark command in t
 
 ## 8. Application integration
 
-`backend/app/main.py` mounts the autocomplete router once alongside search and semantic search. Its service loader is cached and lazy; a request for autocomplete does not require semantic resources. The API does not currently load the optional persisted Trie.
+`backend/app/main.py` mounts the autocomplete router once alongside search and semantic search. The service and Trie are warmed once at application startup and cached; autocomplete requests do not initialize semantic resources. Startup Trie construction reads the active Lexicon. The optional persisted Trie remains a build artifact and is not loaded by the API.
 
 Build the optional persisted Trie with:
 

@@ -13,8 +13,10 @@ presented as functional backend controls.
 
 The submission UI supports one structured JSON object through
 `POST /api/documents` and plain text through the JSON envelope at
-`POST /api/documents/text`. It does not support file uploads or batches. The
-client reuses the same idempotency key for retries of unchanged input and maps
+`POST /api/documents/text`. It can read one JSON or `.txt` file locally in the
+browser and submits the converted contents through these same endpoints; it
+does not send multipart requests or support batches. The client reuses the
+same idempotency key for retries of unchanged input and maps
 indexed, duplicate, pending, validation, conflict, and server-error responses
 to explicit feedback. Success is displayed only after a backend receipt.
 
@@ -34,17 +36,14 @@ data if preserving submitted documents.
 
 ## Verification record
 
-Current frontend checks passed: `npm run typecheck`, `npm run lint`, and
-`npm run build`. The Node API adapter suite reported 10 passing tests. The
-backend API, configuration, CORS, and autocomplete API focused run reported 54
-passing tests. These are automated checks, not browser acceptance. Pytest
-reported a cache-directory permission warning while the suite passed.
+Final verification for the backend runtime repair passed `npm run typecheck`,
+`npm run lint`, and `npm run build`; the Node API adapter suite reported 14
+passing tests. The complete backend suite reported 985 passed and 7 skipped.
+These are automated checks, not browser acceptance. The skips are opt-in
+real-data integrations.
 
-The most recent full backend result recorded in the root README is 964 passed
-and 7 skipped. The Phase 8 acceptance note records an earlier 961 passed and 7
-skipped run; older Phase 6/7 documents record 791 passed and 7 skipped. See the
-roadmap verification note for the distinction. No browser acceptance result is
-recorded. The Phase 8 1,000-insertion p99 benchmark has not been completed.
+No browser acceptance result is recorded. The Phase 8 1,000-insertion p99
+benchmark has not been completed.
 
 ## Remaining verification and known limits
 

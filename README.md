@@ -14,8 +14,8 @@ publishes immutable dynamic index generations.
   term-range barrels with metadata. These are generated files, not committed
   datasets.
 - Keyword search: OR candidate retrieval from relevant barrels, weighted
-  title/body/tag TF-IDF ranking, deterministic score/document-ID ordering, and
-  hydration from the processed document store.
+  title/body/tag TF-IDF plus bounded community-score and view-count ranking,
+  deterministic score/document-ID ordering, and document hydration.
 - Semantic and hybrid search: corpus-fitted LSA is the default embedding
   method. Semantic retrieval uses exact cosine similarity; hybrid search uses
   Reciprocal Rank Fusion (RRF). A compatible semantic index is required for
@@ -25,14 +25,16 @@ publishes immutable dynamic index generations.
   runtime; a persisted Trie is optional.
 - Dynamic content: structured JSON and plain-text JSON envelopes are validated,
   assigned durable IDs, indexed into immutable delta generations, and made
-  visible when the SQLite active-generation pointer is committed.
+  visible when the SQLite active-generation pointer is committed. The browser
+  can import one JSON or `.txt` file or accept manual entry.
 - Frontend: Next.js search UI connected to FastAPI for keyword, semantic, and
   hybrid search, autocomplete, and single-document submission.
 
 The browser interface and backend submission implementation exist. Manual
 browser acceptance has not been verified. The 1,000-insertion Phase 8
-performance target, real-model relevance, deployment, and project latency and
-memory targets are also unverified.
+performance target, real-model relevance, deployment, and large-corpus memory
+targets remain unverified. Dataset provenance and the attribution limitation
+are documented in [dataset provenance](docs/dataset-provenance.md).
 
 ## Repository layout
 
@@ -115,9 +117,10 @@ backend\.venv\Scripts\python.exe scripts/build_document_embeddings.py data/proce
 ```
 
 The optional BGE path requires FastEmbed, model assets, and an explicit
-`--download` when a download is intended. No real-corpus semantic API or
-relevance-quality result is claimed here. The API builds its autocomplete Trie
-from the Lexicon on first use; the following persisted Trie build is optional:
+`--download` when a download is intended. The configured corpus has a live LSA
+API check, but no human relevance-quality evaluation. The API warms its
+autocomplete Trie from the active Lexicon at startup; the following persisted
+Trie build is optional:
 
 ```powershell
 backend\.venv\Scripts\python.exe scripts/build_autocomplete.py --lexicon indexes/lexicon --output indexes/autocomplete/trie.jsonl
@@ -248,7 +251,8 @@ moving a data root.
   a duplicate response, and an idempotency replay returns its existing result.
   A request may return pending when publication is still in progress. Validation
   and idempotency conflicts use stable JSON error envelopes. These endpoints do
-  not accept multipart uploads or batches.
+  not accept multipart uploads or batches. The browser reads one local JSON or
+  plain-text file and submits its contents through the same JSON contracts.
 - `/`, `/health`, and `/docs` provide health and interactive API documentation.
 
 See [Phase 8](docs/phases/phase-08-dynamic-content-contract.md) for submission
@@ -263,7 +267,7 @@ backend\.venv\Scripts\python.exe -m pytest -q
 ```
 
 The most recent full-suite result recorded in project documentation is
-**964 passed, 7 skipped**. Earlier phase records report different historical
+**985 passed, 7 skipped**. Earlier phase records report different historical
 runs; they are identified as such. The skips are opt-in real-data integration
 tests. Enabling them requires the generated full corpus and indexes:
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
+
 from ..query.query_processor import QueryProcessor
 from ..search.models import SearchResult
 from .document_embeddings import TEXT_PREPARATION, prepare_text
@@ -99,19 +101,26 @@ class SemanticRetriever:
             return []
         documents = self._documents
         doc_ids = self._doc_ids
-        matrix = self._matrix
+        eligible = None
         if snapshot is not None:
             coverage = self.coverage_for(snapshot)
             documents = snapshot.document_store
-            usable = [int(doc_id) in coverage.covered_doc_ids for doc_id in self._doc_ids]
-            doc_ids = self._doc_ids[usable]
-            matrix = self._matrix[usable]
-            if doc_ids.size == 0:
+            eligible = np.fromiter(
+                (int(doc_id) in coverage.covered_doc_ids for doc_id in self._doc_ids),
+                dtype=np.bool_,
+                count=self._doc_ids.size,
+            )
+            if not eligible.any():
                 return []
         vector = unit_vector(self._model.embed_query(prepare_text(query)), self._model.dimension)
         if vector is None:
             return []
-        scores = (matrix @ vector).clip(-1.0, 1.0)
+        # Mask after scoring instead of boolean-indexing the full embedding
+        # matrix. The latter copied ~40 MiB for this corpus on every request.
+        scores = (self._matrix @ vector).clip(-1.0, 1.0)
+        if eligible is not None:
+            doc_ids = self._doc_ids[eligible]
+            scores = scores[eligible]
 
         results: list[SearchResult] = []
         checked, wanted = 0, limit

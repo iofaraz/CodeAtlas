@@ -7,6 +7,7 @@ from threading import Lock
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from backend.search_engine.dynamic_state import (
     DynamicStateError,
@@ -112,7 +113,10 @@ async def _submit(request: Request, *, mode: str) -> JSONResponse:
 
     try:
         service = _service_for_request(request)
-        outcome = service.submit(payload, mode=mode)
+        # Delta construction and publication perform CPU and file work. Keep
+        # that work off the ASGI event loop so reads can continue while an
+        # insertion is being indexed.
+        outcome = await run_in_threadpool(service.submit, payload, mode=mode)
         response = JSONResponse(outcome.body, status_code=outcome.status_code)
         if outcome.status_code == 202:
             response.headers["Retry-After"] = "1"

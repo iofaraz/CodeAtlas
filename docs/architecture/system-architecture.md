@@ -30,13 +30,18 @@ endpoint defaults to keyword mode and also accepts semantic and hybrid modes.
 The frontend sends those search requests and autocomplete requests to the
 backend, and sends submissions as JSON (no multipart upload).
 
-Search, autocomplete, and semantic resources are initialized lazily and cached
-in application state. Semantic-resource failures return a generic unavailable
-response for semantic requests; keyword requests do not initialize or depend
-on semantic resources. Submission publication state is persisted under the
-configured data root.
+Search, autocomplete, and semantic resources are warmed once during application
+startup and cached in application state. This moves first-request initialization
+out of API calls; it increases startup time on a cold machine. Semantic-resource
+failures are logged and semantic requests report unavailability; keyword
+requests do not depend on semantic resources. Submission publication state is
+persisted under the configured data root.
 
-Keyword results contain document ID, score, title, body, and tags. Semantic and hybrid results identify their source. Search does not currently rank using view count, score, creation date, or term positions. See the Phase 5 and Phase 6 reports for exact behavior and validation.
+Keyword results contain document ID, score, title, body, and tags. Ranking uses
+weighted title/body/tag TF-IDF with small Stack Exchange score and view-count
+signals. Semantic and hybrid results identify their source. Token proximity
+ranking is not implemented. See the Phase 5 and Phase 6 reports for exact
+behavior and validation.
 
 ## Data flow
 

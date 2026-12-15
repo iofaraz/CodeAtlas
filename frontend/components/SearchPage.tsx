@@ -40,9 +40,6 @@ export default function SearchPage(p: Props) {
 
       <main className="mx-auto max-w-[1200px] px-4 pb-16 pt-5 md:px-6 lg:pl-[208px]">
         <div className="max-w-[860px]">
-          <p className="mb-5 text-caption text-secondary">
-            Showing up to 10 results from the API. Tag/answer filters, metadata sorting, and pagination are not supported by the current search API.
-          </p>
           {p.inputError && <p role="alert" className="mb-4 text-body text-secondary">{p.inputError}</p>}
           {p.loading && <p role="status" className="py-8 text-body text-secondary">Searching…</p>}
           {!p.loading && p.error && (

@@ -321,6 +321,17 @@ def test_load_barrels_for_terms_deduplicates_and_uses_metadata_filenames(storage
     assert loaded == {0: first_records}
 
 
+def test_targeted_loader_seeks_only_requested_records_and_caches_offsets(storage):
+    metadata = make_selective_metadata([(0, 1, 10, 2, "chosen/terms.jsonl")])
+    path = storage.output_directory / "chosen" / "terms.jsonl"
+    records = [make_record(2), make_record(8)]
+    write_records(path, records)
+    assert storage.load_records_for_term_ids([8, 2, 8], metadata) == {0: records}
+    assert storage.load_records_for_term_ids([8], metadata) == {0: [records[1]]}
+    assert storage.load_records_for_term_ids([25], metadata) == {}
+    assert len(storage._term_offset_cache) == 1
+
+
 def test_load_barrels_for_terms_loads_sparse_selected_barrels_only(
     storage, monkeypatch
 ):
@@ -389,3 +400,22 @@ def test_unicode_and_exact_content_preserved(storage):
     rec = make_record(1)
     storage.write_barrel(0, [rec])
     assert storage.load_barrel(storage.get_barrel_path(0))[0] == rec
+
+
+def test_loaded_barrels_are_cached_and_reloaded_when_the_file_changes(storage, monkeypatch):
+    path = storage.write_barrel(0, [make_record(1)]).path
+    original_iter = storage.iter_barrel
+    loads = []
+
+    def count_loads(barrel_path):
+        loads.append(barrel_path)
+        return original_iter(barrel_path)
+
+    monkeypatch.setattr(storage, "iter_barrel", count_loads)
+    assert storage.load_barrel(path) == [make_record(1)]
+    assert storage.load_barrel(path) == [make_record(1)]
+    assert len(loads) == 1
+
+    storage.write_barrel(0, [make_record(1, (99,))], overwrite=True)
+    assert storage.load_barrel(path) == [make_record(1, (99,))]
+    assert len(loads) == 2

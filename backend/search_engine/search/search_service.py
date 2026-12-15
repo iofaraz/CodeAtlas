@@ -106,14 +106,19 @@ class SearchService:
             if snapshot is not None
             else self.total_documents
         )
-        ranked_documents = self.ranker.rank(
-            candidates,
-            query_terms,
-            document_count,
-            limit,
-        )
+        document_store = snapshot.document_store if snapshot is not None else self.document_store
+        metadata_lookup = getattr(document_store, "get_metadata_many", None)
+        rank_arguments = (candidates, query_terms, document_count, limit)
+        if callable(metadata_lookup):
+            ranked_documents = self.ranker.rank(
+                *rank_arguments,
+                metadata_by_doc_id=metadata_lookup(
+                    [candidate.doc_id for candidate in candidates]
+                ),
+            )
+        else:
+            ranked_documents = self.ranker.rank(*rank_arguments)
         if not ranked_documents:
             return []
 
-        document_store = snapshot.document_store if snapshot is not None else self.document_store
         return self.result_hydrator.hydrate(ranked_documents, document_store)

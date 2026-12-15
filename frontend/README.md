@@ -77,8 +77,10 @@ contract for generated-artifact and backup details.
   and API-error states are handled by the UI.
 - Structured JSON submission sends one document to `POST /api/documents`.
   Plain-text submission sends a JSON envelope containing `title`, `text`, and
-  optional tags to `POST /api/documents/text`. File upload, multipart requests,
-  and batch import are not supported.
+  optional tags to `POST /api/documents/text`. The UI can read one local JSON
+  file (including Stack Exchange or processed CodeAtlas document records) or a
+  `.txt` file in the browser and submit its converted contents through those
+  same JSON endpoints. The API does not accept multipart requests or batches.
 - Submission feedback follows backend responses: indexed, duplicate, pending,
   validation, conflict, and server error. Retry of an unchanged logical
   submission reuses its idempotency key; a terminal failed operation that

@@ -192,6 +192,32 @@ def test_document_store_reads_base_and_selected_generation_chain(tmp_path):
         )
 
 
+def test_base_document_store_reuses_validated_offsets_without_rescanning(tmp_path, monkeypatch):
+    root = _make_root(tmp_path / "data-root")
+    documents_path = root / "data" / "processed" / "documents.jsonl"
+    offsets = {}
+    offset = 0
+    with documents_path.open("rb") as source:
+        for line in source:
+            document = json.loads(line)
+            offsets[document["doc_id"]] = offset
+            offset += len(line)
+
+    import backend.search_engine.indexing.delta_index as delta_index
+
+    def unexpected_rescan(_path):
+        raise AssertionError("validated base documents were parsed a second time")
+
+    monkeypatch.setattr(delta_index, "iter_base_documents", unexpected_rescan)
+    store = delta_index.DeltaDocumentStore(
+        documents_path,
+        base_doc_ids=offsets,
+        base_offsets=offsets,
+    )
+    assert store.doc_ids() == [3]
+    assert store.get_many([3])[3]["title"] == "Base common"
+
+
 def test_empty_term_import_document_is_kept_in_documents_and_forward_only(tmp_path):
     root = _make_root(tmp_path / "data-root")
     empty = _empty_import_document(25)

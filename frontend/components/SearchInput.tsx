@@ -27,21 +27,34 @@ export default function SearchInput({ value, onChange, onSubmit, className = "" 
 
   useEffect(() => {
     if (!open) return;
-    const controller = new AbortController();
+    const prefix = value.trim();
     setItems([]);
     setActive(-1);
-    setSuggestionsLoading(true);
     setSuggestionError(null);
-    getSuggestions(value, 5, controller.signal).then((r) => {
-      setItems(r); setActive(-1);
-    }).catch((reason: unknown) => {
-      if (reason instanceof Error && reason.name === "AbortError") return;
-      setItems([]);
-      setSuggestionError(reason instanceof ApiRequestError ? reason.message : "Suggestions are unavailable.");
-    }).finally(() => {
-      if (!controller.signal.aborted) setSuggestionsLoading(false);
-    });
-    return () => controller.abort();
+
+    // Focusing an empty field (or typing whitespace) should not issue a request.
+    if (!prefix) {
+      setSuggestionsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSuggestionsLoading(true);
+    const timeout = window.setTimeout(() => {
+      getSuggestions(prefix, 5, controller.signal).then((r) => {
+        if (!controller.signal.aborted) setItems(r);
+      }).catch((reason: unknown) => {
+        if (controller.signal.aborted || (reason instanceof Error && reason.name === "AbortError")) return;
+        setItems([]);
+        setSuggestionError(reason instanceof ApiRequestError ? reason.message : "Suggestions are unavailable.");
+      }).finally(() => {
+        if (!controller.signal.aborted) setSuggestionsLoading(false);
+      });
+    }, 40);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [value, open, suggestionAttempt]);
 
   useEffect(() => {

@@ -121,9 +121,8 @@ class AutocompleteService:
         trie = Trie(cache_size=cache_size)
         for term, df in lexicon.iter_terms():
             trie.insert(term, df)
-        # A generation Trie is immutable after construction; warm its node
-        # rankings before sharing it across concurrent request threads.
-        trie._ensure_cache()
+        # Ranking caches are populated on demand for requested prefixes. Do
+        # not eagerly materialize completions for every Trie node.
         return cls(trie, normalizer)
 
     @classmethod
