@@ -132,6 +132,11 @@ def _register_legacy_semantic(publisher: GenerationPublisher, root: Path) -> Non
 def test_full_generation_activation_switches_corpus_indexes_and_semantics_atomically(tmp_path):
     root = _make_root(tmp_path / "root")
     candidate = _build_generation(tmp_path / "candidate", "full-next", [101, 102, 103, 104], "new")
+    # A build bundle can carry operational files outside its artifact manifest;
+    # publication must copy only the manifest-declared corpus/index payload.
+    (candidate / "prepare_stage.py").write_text("# staging helper\n", encoding="utf-8")
+    (candidate / "state").mkdir()
+    (candidate / "state" / "dynamic-content.sqlite3").write_bytes(b"staging-only")
     state = DynamicStateStore(root)
     publisher = GenerationPublisher(state)
     _register_legacy_semantic(publisher, root)
@@ -159,6 +164,8 @@ def test_full_generation_activation_switches_corpus_indexes_and_semantics_atomic
     assert publisher.active_generation_id() == "full-next"
     assert active.generation_id == "full-next"
     assert active.base_root == root / "indexes" / "corpus-generations" / "full-next"
+    assert not (active.base_root / "prepare_stage.py").exists()
+    assert not (active.base_root / "state" / "dynamic-content.sqlite3").exists()
     assert active.document_store.doc_ids() == [101, 102, 103, 104]
     reference = publisher.active_semantic_reference()
     assert reference is not None and reference.source_generation_id == "full-next"

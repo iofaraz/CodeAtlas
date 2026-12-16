@@ -82,7 +82,11 @@ def _safe_child(root: Path, relative: str) -> Path:
 
 
 def _manifest_files(
-    root: Path, manifest: dict, *, manifest_filename: str = "generation_manifest.json"
+    root: Path,
+    manifest: dict,
+    *,
+    manifest_filename: str = "generation_manifest.json",
+    allow_unlisted: bool = False,
 ) -> list[dict]:
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
@@ -112,12 +116,14 @@ def _manifest_files(
         if path.stat().st_size != size or _sha256(path) != digest:
             raise FullGenerationValidationError(f"manifest checksum or size mismatch: {relative}")
         validated.append({"path": relative, "size_bytes": size, "sha256": digest})
+    if any(item.is_symlink() for item in root.rglob("*")):
+        raise FullGenerationValidationError("generation directories may not contain symlinks")
     actual = {
         item.relative_to(root).as_posix()
         for item in root.rglob("*")
         if item.is_file() and item.relative_to(root).as_posix() != manifest_filename
     }
-    if actual != seen:
+    if seen - actual or (not allow_unlisted and actual - seen):
         missing = sorted(seen - actual)
         unlisted = sorted(actual - seen)
         raise FullGenerationValidationError(
@@ -127,7 +133,9 @@ def _manifest_files(
     return validated
 
 
-def _load_manifest(root: Path) -> tuple[dict, list[dict], str]:
+def _load_manifest(
+    root: Path, *, allow_unlisted: bool = True
+) -> tuple[dict, list[dict], str]:
     path = root / "generation_manifest.json"
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -136,7 +144,7 @@ def _load_manifest(root: Path) -> tuple[dict, list[dict], str]:
     generation_id = manifest.get("generation_id") if isinstance(manifest, dict) else None
     if not isinstance(generation_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", generation_id):
         raise FullGenerationValidationError("manifest generation_id is invalid")
-    files = _manifest_files(root, manifest)
+    files = _manifest_files(root, manifest, allow_unlisted=allow_unlisted)
     return manifest, files, _sha256(path)
 
 
