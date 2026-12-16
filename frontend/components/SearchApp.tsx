@@ -14,6 +14,7 @@ export default function SearchApp() {
   const [mode, setMode] = useState<SearchMode>("keyword");
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadTimeMs, setLoadTimeMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -24,8 +25,10 @@ export default function SearchApp() {
   useEffect(() => {
     if (query === null) return;
     const controller = new AbortController();
+    const startedAt = performance.now();
     setLoading(true);
     setError(null);
+    setLoadTimeMs(null);
     searchQuestions({ query, mode, limit: pageSize, offset: (page - 1) * pageSize }, controller.signal).then((r) => {
       setResponse(r);
       setPage((current) => Math.min(current, Math.max(1, Math.ceil(r.total / pageSize))));
@@ -33,7 +36,10 @@ export default function SearchApp() {
       if (reason instanceof Error && reason.name === "AbortError") return;
       setError(reason instanceof ApiRequestError ? reason.message : "Search failed. Please try again.");
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setLoadTimeMs(performance.now() - startedAt);
+      }
     });
     return () => controller.abort();
   }, [query, mode, page, attempt]);
@@ -73,6 +79,7 @@ export default function SearchApp() {
       input={input} onInputChange={(value) => { setInput(value); setInputError(null); }} onSubmit={submit} onHome={goHome}
       query={query} mode={mode} onModeChange={(value) => { setMode(value); setPage(1); }}
       response={response} loading={loading} error={error} inputError={inputError}
+      loadTimeMs={loadTimeMs}
       page={page} pageSize={pageSize} onPageChange={(nextPage) => { setPage(nextPage); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); }}
       onRetry={() => setAttempt((current) => current + 1)}
       onSubmitDocument={() => setShowSubmission(true)}

@@ -18,6 +18,7 @@ interface Props {
   onModeChange: (mode: SearchMode) => void;
   response: SearchResponse | null;
   loading: boolean;
+  loadTimeMs: number | null;
   error: string | null;
   inputError: string | null;
   onRetry: () => void;
@@ -34,7 +35,14 @@ export default function SearchPage(p: Props) {
       <header className="border-b border-border bg-page lg:sticky lg:top-0 lg:z-20">
         <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 py-3 md:px-6 lg:flex-row lg:items-center lg:gap-6">
           <button type="button" onClick={p.onHome} aria-label="CodeAtlas home" className="shrink-0 rounded-sm lg:w-[160px]"><Logo /></button>
-          <SearchInput className="min-w-0 flex-1 lg:max-w-[720px]" value={p.input} onChange={p.onInputChange} onSubmit={p.onSubmit} />
+          <div className="min-w-0 flex-1 lg:max-w-[720px]">
+            <SearchInput className="w-full" value={p.input} onChange={p.onInputChange} onSubmit={p.onSubmit} />
+            {p.loadTimeMs !== null && (
+              <p className="mt-1 text-caption text-tertiary" aria-live="polite">
+                Loaded in {p.loadTimeMs.toFixed(1)} ms
+              </p>
+            )}
+          </div>
           <div className="flex items-center gap-3 self-start lg:self-auto">
             <SearchModeSelector value={p.mode} onChange={p.onModeChange} />
             <button type="button" onClick={p.onSubmitDocument} className="whitespace-nowrap rounded-sm text-label text-accent hover:underline">Submit document</button>
