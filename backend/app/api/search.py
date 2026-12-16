@@ -36,6 +36,7 @@ class SearchResultResponse(BaseModel):
     source: str | None = None
     source_url: str | None = None
     author_display_name: str | None = None
+    author_profile_url: str | None = None
 
 
 class SearchResponse(BaseModel):
@@ -150,6 +151,7 @@ def search(
             source=getattr(result, "source", None),
             source_url=getattr(result, "source_url", None),
             author_display_name=getattr(result, "author_display_name", None),
+            author_profile_url=getattr(result, "author_profile_url", None),
         )
         for result in results
     ]

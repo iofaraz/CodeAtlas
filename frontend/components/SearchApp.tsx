@@ -1,29 +1,41 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LandingPage from "./LandingPage";
 import SearchPage from "./SearchPage";
 import DocumentSubmission from "./DocumentSubmission";
 import { ApiRequestError, searchQuestions } from "@/lib/api";
 import type { SearchMode, SearchResponse } from "@/types/search";
 
+interface Props {
+  initialQuery: string | null;
+  initialMode: SearchMode;
+  initialResponse: SearchResponse | null;
+  initialError: string | null;
+}
+
 /** Owns all search state; renders Landing (no query yet) or Results. */
-export default function SearchApp() {
-  const [input, setInput] = useState("");
-  const [query, setQuery] = useState<string | null>(null);
-  const [mode, setMode] = useState<SearchMode>("keyword");
-  const [response, setResponse] = useState<SearchResponse | null>(null);
+export default function SearchApp({ initialQuery, initialMode, initialResponse, initialError }: Props) {
+  const [input, setInput] = useState(initialQuery ?? "");
+  const [query, setQuery] = useState<string | null>(initialQuery);
+  const [mode, setMode] = useState<SearchMode>(initialMode);
+  const [response, setResponse] = useState<SearchResponse | null>(initialResponse);
   const [loading, setLoading] = useState(false);
   const [loadTimeMs, setLoadTimeMs] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [inputError, setInputError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const [showSubmission, setShowSubmission] = useState(false);
+  const skipInitialFetch = useRef(initialQuery !== null);
 
   useEffect(() => {
     if (query === null) return;
+    if (skipInitialFetch.current) {
+      skipInitialFetch.current = false;
+      return;
+    }
     const controller = new AbortController();
     const startedAt = performance.now();
     setLoading(true);

@@ -55,7 +55,7 @@ Relevant implementation files are under `backend/search_engine/autocomplete/`; t
 
 ## 6. Testing and verification
 
-Focused autocomplete tests use temporary files and deterministic inputs. The full-suite result and live timing are recorded in the requirements audit. The live autocomplete result is one machine-specific sequential check, not a production-load guarantee; parallel-load timing and browser acceptance remain unverified.
+Focused autocomplete tests use temporary files and deterministic inputs. The full-suite result and live timing are recorded in the requirements audit. The live autocomplete result is one machine-specific check, not a production-load guarantee. Concurrent service-level search/autocomplete checks and manual browser/accessibility acceptance have since been recorded; the benchmark does not represent a live HTTP load test.
 
 The historical synthetic benchmark figures below are retained from an earlier environment and do not verify the current implementation or project performance targets.
 
@@ -73,7 +73,8 @@ Those historical measurements are not reproducible from a benchmark command in t
 - Matching is prefix-only; fuzzy and infix search are not implemented.
 - The Trie holds vocabulary in memory, and its first lookup pays the cache-build cost.
 - Ranking uses document frequency and alphabetical tie-breaking only.
-- Real-data latency and production performance have not been verified.
+- Machine-specific live and concurrent service timings are recorded in the
+  requirements audit; they do not establish production performance.
 
 ## 8. Application integration
 

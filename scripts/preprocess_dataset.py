@@ -13,9 +13,10 @@ def main() -> int:
     input_path = PROJECT_ROOT / "data" / "raw" / "Posts.xml"
     output_path = PROJECT_ROOT / "data" / "processed" / "documents.jsonl"
     report_path = PROJECT_ROOT / "data" / "processed" / "dataset_processing_report.json"
+    users_path = PROJECT_ROOT / "data" / "raw" / "Users.xml"
 
     try:
-        stats = run_pipeline(input_path, output_path, report_path)
+        stats = run_pipeline(input_path, output_path, report_path, users_path=users_path)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Preprocessing failed: {exc}", file=sys.stderr)
         return 1

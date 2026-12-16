@@ -103,6 +103,7 @@ class ResultHydrator:
                     tags=list(tags),
                     source_url=document.get("source_url"),
                     author_display_name=document.get("author_display_name"),
+                    author_profile_url=document.get("author_profile_url"),
                 )
             )
         return results

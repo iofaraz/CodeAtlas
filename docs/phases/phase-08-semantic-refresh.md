@@ -11,12 +11,13 @@ that snapshot's document store and intersects vector IDs with the documents in
 that generation.
 
 Hybrid and semantic requests capture one generation snapshot and keep its
-reader lease for retrieval, RRF, and hydration. Dynamic documents without
-vectors remain in the keyword leg only. Hybrid results use
-`source: "keyword_only"` unless the document actually appears in the semantic
-ranking. Pending responses include `semantic_coverage` metadata with the model
-identity, embedding generation, active generation, covered count, and pending
-count. Existing fully covered responses omit the optional metadata.
+reader lease for retrieval, RRF, and hydration. During normal submission, the
+active fitted model transforms the new document and an updated cumulative
+vector artifact is published for that content generation. If vector
+publication is pending or unavailable, hybrid results identify keyword-only
+documents and report `semantic_coverage` with model identity, embedding
+generation, active generation, covered count, and pending count. Fully covered
+responses omit the optional metadata.
 
 ## Safe full-corpus build
 

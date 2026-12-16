@@ -87,6 +87,8 @@ export default function SearchInput({ value, onChange, onSubmit, className = "" 
     <div ref={wrapRef} className={`relative ${className}`}>
       <form
         role="search"
+        action="/"
+        method="get"
         onSubmit={(e) => {
           e.preventDefault();
           commit(visible && active >= 0 ? items[active] : value);
@@ -98,6 +100,7 @@ export default function SearchInput({ value, onChange, onSubmit, className = "" 
         <input
           ref={inputRef}
           id={`${uid}-input`}
+          name="q"
           type="text"
           role="combobox"
           aria-expanded={visible}
@@ -123,7 +126,9 @@ export default function SearchInput({ value, onChange, onSubmit, className = "" 
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         )}
-        <button type="submit" className="sr-only">Search</button>
+        <button type="submit" aria-label="Search" className="rounded-sm p-1 text-secondary hover:text-primary">
+          <Search aria-hidden="true" className="h-[18px] w-[18px]" />
+        </button>
       </form>
 
       {visible && (

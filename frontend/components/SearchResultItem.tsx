@@ -22,7 +22,11 @@ export default function SearchResultItem({ result, query }: { result: SearchResu
           {result.tags.map((tag) => <li key={tag} className="rounded-sm bg-subtle px-2 py-0.5 font-mono text-caption text-secondary">{tag}</li>)}
         </ul>
         <p className="text-caption text-tertiary">
-          {result.authorDisplayName ? `Asked by ${result.authorDisplayName} · ` : ""}
+          {result.authorDisplayName && (
+            <>Asked by {result.authorProfileUrl
+              ? <a className="underline" href={result.authorProfileUrl} target="_blank" rel="noreferrer">{result.authorDisplayName}</a>
+              : result.authorDisplayName} · </>
+          )}
           Score: {result.relevanceScore.toPrecision(4)}{result.source ? ` · ${result.source}` : ""} · ID {result.id}
         </p>
       </div>

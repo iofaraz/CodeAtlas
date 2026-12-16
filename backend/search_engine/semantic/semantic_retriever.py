@@ -152,6 +152,7 @@ class SemanticRetriever:
                         source="semantic",
                         source_url=document.get("source_url"),
                         author_display_name=document.get("author_display_name"),
+                        author_profile_url=document.get("author_profile_url"),
                     )
                 )
                 if len(results) == offset + limit:

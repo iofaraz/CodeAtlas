@@ -120,5 +120,5 @@ node --experimental-strip-types --test lib/api.test.ts
 ```
 
 The adapter test command requires Node 22.6+ with TypeScript strip support.
-These checks do not replace manual browser acceptance. Browser acceptance has
-not been verified.
+The user has manually confirmed browser acceptance and accessibility testing;
+no automated Playwright or axe-core report is claimed.

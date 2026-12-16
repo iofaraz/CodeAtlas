@@ -27,6 +27,7 @@ class SemanticResultResponse(BaseModel):
     source: str
     source_url: str | None = None
     author_display_name: str | None = None
+    author_profile_url: str | None = None
 
 
 class SemanticSearchResponse(BaseModel):
@@ -90,6 +91,7 @@ def semantic_search(
             tags=r.tags, source=getattr(r, "source", mode),
             source_url=getattr(r, "source_url", None),
             author_display_name=getattr(r, "author_display_name", None),
+            author_profile_url=getattr(r, "author_profile_url", None),
         )
         for r in results
     ]

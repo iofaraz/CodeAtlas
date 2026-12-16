@@ -300,17 +300,16 @@ class DocumentSubmissionService:
         )
 
     def _precheck_semantic_model(self, document: dict) -> bool:
-        from .semantic.document_embeddings import prepare_document_text
         from .semantic.lsa_model import LsaModel
         from .semantic.refresh import resolve_active_semantic_directory
 
         semantic_source = resolve_active_semantic_directory(self.publisher)
         if semantic_source is None:
             return False
-        model = LsaModel.load(semantic_source)
-        text = prepare_document_text(document)
-        if text:
-            model.embed_documents([text])
+        # Validate the persisted fitted model before content publication. The
+        # incremental artifact builder embeds this document exactly once after
+        # publication; embedding here as well needlessly doubles that work.
+        LsaModel.load(semantic_source)
         return True
 
     def _publish_incremental_semantic(self) -> bool:

@@ -26,7 +26,7 @@ Autocomplete loads Lexicon terms into an in-memory Trie. Semantic embeddings are
 
 ## Search and ranking boundary
 
-Keyword candidate retrieval uses OR semantics. The current ranker uses weighted TF-IDF over title, body, and tags and applies a deterministic result ordering. It does not use positions, document length, community score, views, or creation date. Semantic and hybrid retrieval are additional Phase 6 paths documented in [Phase 6](../phases/phase-06-semantic-search.md).
+Keyword candidate retrieval uses AND semantics: all unique query terms must resolve and a candidate must contain every term. The current ranker uses weighted TF-IDF over title, body, and tags, adds bounded Stack Exchange community-score and view-count contributions, and applies a deterministic result ordering. It does not use positions, document length, or creation date. Semantic and hybrid retrieval are additional Phase 6 paths documented in [Phase 6](../phases/phase-06-semantic-search.md).
 
 ## Storage and validation
 
@@ -42,5 +42,6 @@ Reader snapshots combine base and published delta data. See the Phase 8
 contract for ID/term allocation, idempotency, recovery, and persistence rules.
 
 Posting compression and positional search are not implemented. Concurrent
-full rebuild publication is not claimed. The original latency and memory
-targets, including the 1,000-insertion Phase 8 target, have not been verified.
+full rebuild publication is not claimed. Thirty full-corpus insertions have
+been measured; the separate 1,000-insertion p99 target and large-corpus memory
+targets remain unverified.

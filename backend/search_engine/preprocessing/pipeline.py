@@ -29,6 +29,8 @@ class ProcessingStats:
     duplicate_document_ids: int = 0
     documents_with_tags: int = 0
     documents_without_tags: int = 0
+    documents_with_author_name: int = 0
+    documents_with_author_profile: int = 0
     average_length: float = 0.0
     median_length: float = 0.0
     minimum_length: Optional[int] = None
@@ -51,17 +53,20 @@ def parse_optional_int(value: str | None) -> Optional[int]:
         return None
 
 
-def process_row(row: dict[str, str]) -> Optional[Document]:
+def process_row(
+    row: dict[str, str], user_display_names: dict[int, str] | None = None
+) -> Optional[Document]:
     post_type = row.get("PostTypeId")
     if post_type != "1":
         return None
     title = clean_html(row.get("Title"))
     body = clean_html(row.get("Body"))
-    return _process_cleaned_row(row, title, body)
+    return _process_cleaned_row(row, title, body, user_display_names)
 
 
 def _process_cleaned_row(
-    row: dict[str, str], title: str, body: str
+    row: dict[str, str], title: str, body: str,
+    user_display_names: dict[int, str] | None = None,
 ) -> Optional[Document]:
     post_type = row.get("PostTypeId")
     if post_type != "1":
@@ -74,6 +79,10 @@ def _process_cleaned_row(
         return None
 
     tags = parse_tags(row.get("Tags"))
+    owner_id = parse_optional_int(row.get("OwnerUserId"))
+    owner_name = row.get("OwnerDisplayName") or (
+        user_display_names.get(owner_id) if user_display_names and owner_id else None
+    )
     return _build_document(
         doc_id=doc_id,
         title=title,
@@ -84,7 +93,12 @@ def _process_cleaned_row(
         creation_date=row.get("CreationDate"),
         accepted_answer_id=parse_optional_int(row.get("AcceptedAnswerId")),
         source_url=row.get("Link") or None,
-        author_display_name=row.get("OwnerDisplayName") or None,
+        author_display_name=owner_name or None,
+        author_profile_url=(
+            f"https://cs.stackexchange.com/users/{owner_id}"
+            if owner_id is not None and owner_id > 0
+            else None
+        ),
     )
 
 
@@ -100,6 +114,7 @@ def _build_document(
     accepted_answer_id: int | None = None,
     source_url: str | None = None,
     author_display_name: str | None = None,
+    author_profile_url: str | None = None,
 ) -> Document:
     """Build a canonical Document after content cleaning and tag extraction."""
     title_tokens = tokenize(title)
@@ -117,6 +132,7 @@ def _build_document(
         accepted_answer_id=accepted_answer_id,
         source_url=source_url,
         author_display_name=author_display_name,
+        author_profile_url=author_profile_url,
         title_tokens=title_tokens,
         body_tokens=body_tokens,
         tag_tokens=tag_tokens,
@@ -149,6 +165,7 @@ def document_to_dict(document: Document) -> dict:
         "accepted_answer_id": document.accepted_answer_id,
         "source_url": document.source_url,
         "author_display_name": document.author_display_name,
+        "author_profile_url": document.author_profile_url,
         "title_tokens": document.title_tokens or [],
         "body_tokens": document.body_tokens or [],
         "tag_tokens": document.tag_tokens or [],
@@ -161,12 +178,24 @@ def document_to_dict(document: Document) -> dict:
     }
 
 
-def run_pipeline(input_path: Path, output_path: Path, report_path: Path) -> ProcessingStats:
+def run_pipeline(
+    input_path: Path, output_path: Path, report_path: Path,
+    users_path: Path | None = None,
+) -> ProcessingStats:
     input_path = Path(input_path)
     output_path = Path(output_path)
     report_path = Path(report_path)
     if not input_path.is_file():
         raise FileNotFoundError(f"Input XML file does not exist: {input_path}")
+    user_display_names: dict[int, str] = {}
+    if users_path is not None:
+        users_path = Path(users_path)
+        if users_path.is_file():
+            for user in iter_post_rows(str(users_path)):
+                user_id = parse_optional_int(user.get("Id"))
+                display_name = user.get("DisplayName")
+                if user_id is not None and user_id > 0 and display_name:
+                    user_display_names[user_id] = display_name
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,7 +222,7 @@ def run_pipeline(input_path: Path, output_path: Path, report_path: Path) -> Proc
                 if not title or not body:
                     stats.questions_with_empty_title_or_body += 1
 
-                document = _process_cleaned_row(row, title, body)
+                document = _process_cleaned_row(row, title, body, user_display_names)
                 if document is None:
                     stats.skipped_records += 1
                     continue
@@ -214,6 +243,10 @@ def run_pipeline(input_path: Path, output_path: Path, report_path: Path) -> Proc
                     stats.documents_with_tags += 1
                 else:
                     stats.documents_without_tags += 1
+                if document.author_display_name:
+                    stats.documents_with_author_name += 1
+                if document.author_profile_url:
+                    stats.documents_with_author_profile += 1
 
         os.replace(temp_path, output_path)
     except Exception:

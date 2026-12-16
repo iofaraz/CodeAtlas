@@ -45,6 +45,29 @@ def test_pipeline_writes_jsonl_and_report(tmp_path):
     assert json.loads(output.read_text(encoding="utf-8").strip())["doc_id"] == 1
 
 
+def test_pipeline_preserves_direct_author_profile_from_numeric_owner_id(tmp_path):
+    xml = tmp_path / "Posts.xml"
+    xml.write_text(
+        '<posts><row Id="17" PostTypeId="1" Title="Question" Body="Body" '
+        'OwnerUserId="123" Link="https://cs.stackexchange.com/questions/17"/>'
+        '<row Id="18" PostTypeId="1" Title="Anonymous" Body="Body" OwnerUserId="-1"/>'
+        '</posts>',
+        encoding="utf-8",
+    )
+    users = tmp_path / "Users.xml"
+    users.write_text(
+        '<users><row Id="123" DisplayName="Ada"/></users>', encoding="utf-8"
+    )
+    output = tmp_path / "documents.jsonl"
+
+    run_pipeline(xml, output, tmp_path / "report.json", users_path=users)
+    rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+
+    assert rows[0]["author_display_name"] == "Ada"
+    assert rows[0]["author_profile_url"] == "https://cs.stackexchange.com/users/123"
+    assert rows[1]["author_profile_url"] is None
+
+
 def test_pipeline_tracks_empty_fields_duplicates_and_post_types(tmp_path):
     xml = tmp_path / "Posts.xml"
     xml.write_text(

@@ -128,14 +128,11 @@ DR-01 was satisfied: 50,083 distinct documents, above 45,000.
 
 The 45,000-document requirement is satisfied.
 
-The 100-word median requirement has two interpretations:
-- Existing tokenizer median: 130 tokens.
-- Whitespace-separated cleaned title and body median: 124 words.
-
-The whitespace-based result exceeds 100, but the 100-word requirement
-still requires instructor confirmation of which counting method is intended.
-This report does not claim that the token median alone proves the
-whitespace-word requirement.
+The processing report records a 130-token median and a 124-word
+whitespace-separated median. The separately supplied dataset audit reports a
+128-word title/body median. Both word-based medians exceed the 100-word
+threshold. The figures come from distinct generated reports and are documented
+separately; the token count is not treated as a word count.
 
 ## G. Testing and Verification
 
@@ -194,7 +191,7 @@ average/minimum/maximum length, tags, skipped records and output creation.
 
 Phase 2 is complete for the requested preprocessing scope. The full dataset
 run succeeded, 50,083 distinct question documents were written, and the
-document-count requirement was satisfied. Both token and whitespace-word
-length measurements exceed 100 under their respective medians. The intended
-word-count interpretation remains an instructor clarification. The generated
+document-count requirement was satisfied. Both the processing report and the separately supplied dataset audit report
+word-based medians above 100. Their figures are recorded separately because
+they come from distinct reports. The generated
 JSONL collection and JSON statistics report are ready for later indexing work.

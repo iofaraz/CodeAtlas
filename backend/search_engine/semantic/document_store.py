@@ -63,5 +63,6 @@ class JsonlDocumentStore:
                         "source_url",
                         f"https://cs.stackexchange.com/questions/{doc_id}",
                     )
+                    document.setdefault("author_profile_url", None)
                     found[doc_id] = document
         return found

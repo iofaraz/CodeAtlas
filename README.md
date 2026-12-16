@@ -13,7 +13,8 @@ publishes immutable dynamic index generations.
 - Indexing: build a sorted Lexicon, Forward Index, Inverted Index, and
   term-range barrels with metadata. These are generated files, not committed
   datasets.
-- Keyword search: OR candidate retrieval from relevant barrels, weighted
+- Keyword search: AND/intersection candidate retrieval from relevant barrels;
+  every unique term must resolve and partial matches are excluded, weighted
   title/body/tag TF-IDF plus bounded community-score and view-count ranking,
   deterministic score/document-ID ordering, and document hydration.
 - Semantic and hybrid search: corpus-fitted LSA is the supported embedding
@@ -30,11 +31,12 @@ publishes immutable dynamic index generations.
 - Frontend: Next.js search UI connected to FastAPI for keyword, semantic, and
   hybrid search, autocomplete, and single-document submission.
 
-The browser interface and backend submission implementation exist. Manual
-browser acceptance has not been verified. The 1,000-insertion Phase 8
-performance target, real-model relevance, deployment, and large-corpus memory
-targets remain unverified. Dataset provenance and the attribution limitation
-are documented in [dataset provenance](docs/dataset-provenance.md).
+Manual browser acceptance and accessibility testing have been confirmed by the
+user; no automated browser or axe-core report is claimed. Thirty consecutive
+full-corpus insertions have been measured, but the 1,000-insertion p99 target,
+real-model relevance, deployment, and large-corpus memory targets remain open.
+Dataset provenance and the remaining author-attribution coverage gap are
+documented in [dataset provenance](docs/dataset-provenance.md).
 
 ## Repository layout
 
@@ -121,14 +123,13 @@ Trie build is optional:
 backend\.venv\Scripts\python.exe scripts/build_autocomplete.py --lexicon indexes/lexicon --output indexes/autocomplete/trie.jsonl
 ```
 
-New dynamic documents become keyword- and autocomplete-visible at content
-generation publication. They do not receive semantic vectors automatically.
-After enough dynamic changes, an operator can build and publish a new full
-corpus LSA generation with `scripts/build_lsa_refresh.py --publish`; omit
-`--publish` to stage and validate without activating it. This is a separate,
-potentially expensive administrative operation, not part of normal startup or
-document submission. With the backend environment set to the intended data
-root, publish with:
+New dynamic documents are embedded using the active fitted LSA model and
+published with a cumulative vector artifact for the active content generation.
+Semantic and hybrid retrieval can include them without refitting LSA or
+rebuilding corpus embeddings. The full-corpus refresh command remains available
+for an intentional model refit or recovery. It is a separate administrative
+operation, not part of normal startup or document submission. With the backend
+environment set to the intended data root, publish with:
 
 ```powershell
 backend\.venv\Scripts\python.exe scripts/build_lsa_refresh.py --publish
@@ -283,8 +284,10 @@ node --experimental-strip-types --test lib/api.test.ts
 ```
 
 The Node API adapter test command requires Node 22.6+ with TypeScript strip
-support. Automated API/component tests are not browser acceptance. Browser
-acceptance and the 1,000-insertion p99 performance target remain unverified.
+support. Automated API/component tests are not browser acceptance. The user
+has manually confirmed browser acceptance and accessibility testing; no
+automated browser audit is claimed. The 1,000-insertion p99 performance target
+remains unverified.
 
 ## Academic project
 

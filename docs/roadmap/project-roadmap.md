@@ -107,12 +107,11 @@ dataset into clean, structured searchable documents.
 - Dataset size and document-length requirements
   are rechecked after preprocessing.
 
-**Phase Status:** Implemented and verified against the full dataset.
-The full run processed 50,083 question documents, and both
-Phase 2 document-count and length measurements were recorded.
-The existing tokenizer median is 130 tokens and the additional
-whitespace-based median is 124 words; the instructor's intended
-word-count definition requires confirmation.
+**Phase Status:** Implemented and verified against the full dataset. The
+processing report records 50,083 questions, a 130-token median, and a
+124-word whitespace median. The separately supplied dataset audit reports
+50,083 questions and a 128-word title/body median. Both word-count medians
+exceed the 100-word requirement; the reports use distinct generated evidence.
 
 ### Phase 3 — Core Indexing Structures
 
@@ -316,8 +315,7 @@ rebuilding the entire search engine.
 ### Phase 9 — Frontend Development and Integration
 
 **Phase Status:** Implemented. The Next.js UI is connected to the FastAPI
-keyword, semantic, hybrid, autocomplete, and document-submission APIs. Manual
-browser acceptance remains unverified; see
+keyword, semantic, hybrid, autocomplete, and document-submission APIs. Manual browser and accessibility acceptance has been confirmed by the user; see
 `docs/phases/phase-09-frontend-integration.md`.
 
 **Objective:** Build a professional user interface and
@@ -468,27 +466,26 @@ functionality.
 | Phase | Status |
 |---|---|
 | Phase 1 — Foundation | Complete |
-| Phase 2 — Preprocessing | Complete (100-word measurement interpretation pending) |
+| Phase 2 — Preprocessing | Complete (both supplied title/body word-count reports exceed 100 words) |
 | Phase 3 — Core Indexing | Complete |
 | Phase 4 — Barrels | Complete |
 | Phase 5 — Search and Ranking | Complete (keyword-search scope) |
 | Phase 6 — Semantic Search | Implemented and deterministically tested; real pretrained-model and real-data integration unverified |
 | Phase 7 — Autocomplete | Implemented and deterministically tested; real-Lexicon performance unverified |
-| Phase 8 — Dynamic Content | Implemented and deterministically/API tested; 1,000-insertion performance target unverified |
-| Phase 9 — Frontend | Implemented and API integrated; browser acceptance unverified |
+| Phase 8 - Dynamic Content | Implemented and deterministically/API tested; 30 full-corpus insertions measured; 1,000-insertion p99 target remains unverified |
+| Phase 9 - Frontend | Implemented and API integrated; browser and accessibility manually verified by the user |
 | Phase 10 — Testing | In progress; deterministic suite recorded, real-model quality and performance targets remain |
 | Phase 11 — Deployment | Not Started |
 
 ## 8. Final Objective
 
 The table above describes current implementation status. Deterministic tests do
-not establish real-model quality, browser acceptance, or production
-performance. The latest full-suite result recorded in the root README is 964
-passed and 7 skipped. The Phase 8 contract records an earlier 961 passed and 7
-skipped run; older Phase 6/7 records report 791 passed and 7 skipped. The
-skipped tests are opt-in real-data integrations. Phase 9 browser acceptance,
-the Phase 8 1,000-insertion benchmark, and Phase 11 deployment remain
-unverified/not complete.
+not establish real-model quality or production
+performance. The requirements audit records a full-suite result of 985 passed
+and 7 skipped; older Phase 8 and Phase 6/7 counts are historical results from
+separate runs. The skipped tests are opt-in real-data integrations. Manual browser acceptance
+has been completed by user confirmation. The Phase 8 1,000-insertion p99
+benchmark and Phase 11 deployment remain unverified/not complete.
 
 The final objective is to deliver CodeAtlas as a working,
 efficient and documented technical knowledge search engine

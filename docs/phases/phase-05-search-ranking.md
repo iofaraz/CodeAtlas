@@ -4,7 +4,7 @@
 
 Phase 5 implements keyword search over the processed documents and the
 Phase 3-4 file-based indexes. The completed path includes query processing,
-lexicon lookup, selective barrel loading, OR-based candidate retrieval,
+lexicon lookup, selective barrel loading, AND/intersection candidate retrieval,
 weighted TF-IDF ranking, result hydration, SearchService orchestration, and
 the FastAPI `GET /api/search` endpoint.
 
@@ -20,8 +20,9 @@ phase does not add pagination, dynamic indexing, or frontend integration.
   order.
 - `backend/search_engine/query/lexicon_lookup.py` defines `QueryTerm` and
   `LexiconLookup`. It resolves each unique token through the existing
-  `Lexicon`, retains query order and document frequency, and ignores unknown
-  terms.
+  `Lexicon`, retains query order and document frequency, and reports which
+  terms are unknown. `SearchService` returns no results unless all unique query
+  terms resolve.
 - `backend/search_engine/search/candidate_retriever.py` defines
   `CandidatePosting`, `CandidateDocument`, and `CandidateRetriever`. It asks
   `BarrelStorage` to load only barrels containing requested term IDs, filters
@@ -61,12 +62,13 @@ occurrence of each token.
 
 ## 4. Lexicon Lookup and Candidate Retrieval
 
-`LexiconLookup` resolves `unique_tokens` in order. A token absent from the
-Lexicon is ignored. For each known token it returns the term, term ID, and
+`LexiconLookup` resolves `unique_tokens` in order. Search requires every unique
+query token to resolve; if any token is absent, the request returns no keyword
+matches. For each resolved token lookup returns the term, term ID, and
 document frequency.
 
-Retrieval is OR-based: a document is a candidate when it has a posting for
-any resolved query term. For a nonempty query, `CandidateRetriever` calls
+Retrieval uses AND/intersection semantics: a document is a candidate only when
+it has a posting for every resolved query term. For a nonempty query, `CandidateRetriever` calls
 `BarrelStorage.load_barrels_for_terms()` once. Barrel metadata maps the term
 IDs to their term-ID-range barrels; each selected barrel is loaded once, and
 unselected barrel files are not opened. Since a selected barrel can also
@@ -141,9 +143,10 @@ and does not expose the extra fields retained in the Phase 2 document records.
 
 1. The API validates the required query and optional limit.
 2. `SearchService` processes the query with the shared Phase 2 tokenizer.
-3. Unique tokens are resolved against the Lexicon; unknown terms are ignored.
-4. The candidate retriever loads only the relevant barrels and collects the
-   union of documents matching the known terms.
+3. Unique tokens are resolved against the Lexicon; an unresolved token makes
+   the query return no keyword matches.
+4. The candidate retriever loads only the relevant barrels and intersects the
+   postings, retaining documents matching every query term.
 5. The ranker scores candidates using the formula above and applies the limit.
 6. The hydrator retrieves and validates the ranked documents.
 7. The API returns the hydrated results in rank order.
@@ -251,19 +254,20 @@ correctness checks, not performance measurements.
 
 ## 10. Limitations and Future Work
 
-- Phase 5 retrieval is exact keyword matching with OR candidate retrieval;
+- Phase 5 retrieval is exact keyword matching with AND candidate retrieval;
   phrase and proximity retrieval are not implemented. Semantic and hybrid
   modes are added by Phase 6 integration and are documented in its report.
 - Keyword ranking combines title/body/tag term frequencies with Stack Exchange
   score and view count. Document length, query coverage, creation date, and
   token proximity do not affect ranking.
-- No latency or memory benchmarks are recorded for the search pipeline.
-- `DocumentStore` and the loaded Lexicon are in-memory lookup structures;
-  this implementation does not provide incremental index updates.
+- Machine-specific latency and memory measurements are maintained in the
+  [requirements audit](../requirements-audit.md), not as Phase 5 guarantees.
+- The base `DocumentStore` and loaded Lexicon are in-memory lookup structures;
+  dynamic updates are handled by the separate Phase 8 generation system.
 - The endpoint supports offset/limit pagination over the complete keyword
   candidate set.
-- Autocomplete belongs to Phase 7. Frontend integration is planned in Phase 9
-  and is not present in the current repository.
+- Autocomplete belongs to Phase 7. The Next.js integration is documented in
+  Phase 9.
 
 Date-based metadata ranking remains outside the implemented Phase 5 ranking
 formula.

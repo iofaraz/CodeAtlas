@@ -19,12 +19,12 @@ afterEach(() => { globalThis.fetch = originalFetch; });
 test("maps backend results without inventing unsupported metadata", () => {
   const mapped = mapSearchResponse({
     query: "trees", total: 21,
-    results: [{ doc_id: 17, score: 2.25, title: "Tree traversal", body: "A tree body", tags: ["trees"], source: "hybrid" }],
+    results: [{ doc_id: 17, score: 2.25, title: "Tree traversal", body: "A tree body", tags: ["trees"], source: "hybrid", source_url: "https://cs.stackexchange.com/questions/17", author_display_name: "Ada", author_profile_url: "https://cs.stackexchange.com/users/123" }],
     semantic_coverage: { status: "partial" },
   }, "hybrid");
   assert.deepEqual(mapped, {
     query: "trees", mode: "hybrid", total: 21,
-    results: [{ id: "17", relevanceScore: 2.25, title: "Tree traversal", excerpt: "A tree body", tags: ["trees"], source: "hybrid" }],
+    results: [{ id: "17", relevanceScore: 2.25, title: "Tree traversal", excerpt: "A tree body", tags: ["trees"], source: "hybrid", sourceUrl: "https://cs.stackexchange.com/questions/17", authorDisplayName: "Ada", authorProfileUrl: "https://cs.stackexchange.com/users/123" }],
     semanticCoverage: { status: "partial" },
   });
   assert.equal("votes" in mapped.results[0], false);

@@ -192,93 +192,67 @@ Verify bootstrap above imported maxima; positive monotonic IDs; process-level co
 
 ## 6. Search visibility contract
 
-**Selected proposal:** retain the current fitted LSA model and its embeddings for the existing corpus. A new document is synchronously searchable through keyword search and autocomplete after its generation commits. Its semantic visibility remains `pending` until a compatible full-corpus LSA refresh has fitted/published a new model and embeddings for the complete corpus. Do not claim that a newly inserted document has an LSA result before that refresh.
+**Current behavior:** a submission validates the active fitted LSA model before
+content publication. After the new content generation is active, the service
+embeds the submitted document with that same model, appends its vector to the
+cumulative artifact, and publishes semantic coverage for that exact content
+generation. This does not refit LSA or run the full-corpus embedding builder.
+If no usable active semantic model exists or incremental publication fails, the
+operation reports semantic visibility as pending; it does not fake a semantic
+result. Duplicate responses identify the existing record.
 
-`status: "indexed"` means keyword and autocomplete visibility are ready, not semantic visibility. A duplicate response reports the existing record and does not claim a new insertion. Semantic refresh is a separate generation-level operation; once complete, publish the refreshed model and complete embedding set atomically and then mark semantic visibility ready for that generation.
-
-| Search path | Visibility obligation at `indexed` |
+| Search path | Visibility obligation |
 |---|---|
 | Keyword | New document, Lexicon IDs/DFs, and delta postings are in the committed generation and result hydration can load it. |
-| Autocomplete | Every new term and its correct document frequency are in the committed generation’s Trie/overlay. A term already present gets its DF refreshed. |
-| Semantic | Until full LSA refresh completes, new documents have no semantic vector and must not be returned or represented as semantically matched. The endpoint may serve results from the last complete LSA generation, but must identify its generation and report that semantic coverage is stale/pending. |
-| Hybrid | Continue ranking with the available semantic base results and current keyword results, but mark the response `semantic_coverage: "pending_refresh"`. A newly inserted document may enter only from the keyword leg; identify it as `source: "keyword_only"` and do not assign it a semantic score or imply a semantic match. If the API cannot label per-result provenance reliably, return an explicit partial-coverage response or temporarily fall back to keyword mode with a clear response mode/status. Never describe the hybrid result set as semantically complete while refresh is pending. |
+| Autocomplete | Every new term and its correct document frequency are in the committed generation's Trie/overlay. A term already present gets its DF refreshed. |
+| Semantic | With a compatible active model, the submitted question is embedded and included in the cumulative vector index for the committed content generation. If incremental publication is pending, report incomplete coverage and do not return it as semantically matched. |
+| Hybrid | With complete semantic coverage, the submitted question can appear from the semantic or keyword leg and RRF labels its provenance. While coverage is pending, expose that status and label keyword-only entries accordingly. |
 
-### LSA strategy decision
+### LSA strategy
 
-The repository’s LSA model learns vocabulary, IDF, and projection from the corpus and is immutable after fitting. It must **not** be treated as incrementally fit-capable. Its document vectors are meaningful in the coordinate space of that fitted model; a refit creates a different model version and requires compatible embeddings for every document.
+The fitted LSA model is immutable: ordinary insertion transforms a new document
+in its existing coordinate space without refitting. A deliberate refit creates
+a new model version and requires compatible embeddings for every document.
+Ordinary submission uses the current model and publishes cumulative vectors.
+The administrative full-corpus refresh remains available for model changes and
+recovery; it is not part of normal document submission.
 
-| Strategy | New-document behavior | Advantages | Costs/constraints |
-|---|---|---|---|
-| **Selected: retain LSA and refresh the full corpus** | Keep new documents keyword/autocomplete searchable immediately. Schedule a complete LSA refit and regenerate embeddings for every document; atomically publish matching model and embedding artifacts. Semantic visibility becomes ready only after publication. | Preserves the current model family and corpus-fitted semantics; no mixed vector spaces. | Semantic delay can exceed one minute; all vectors change model version; requires full rebuild and atomic switch. Current code has no incremental LSA update. |
-| Alternative considered: migrate to a fixed embedding model | Embed each new document in a stable pretrained model space and add its vector. | Could provide synchronous per-document semantic visibility after a deliberate complete migration. | Requires migration/rebuild of all existing embeddings to the same model/version and text preparation; current LSA vectors cannot be mixed with it. Not selected for this contract. |
+## 7. Submission responses and errors
 
-The selected policy defers semantic visibility but does **not** defer keyword/autocomplete insertion success. Full LSA refresh is outside the per-document 60-second indexing path. Do not silently omit a document from semantic results without exposing the stale/pending generation state, return a synthetic zero vector, or mix incompatible model spaces.
-
-## 7. Proposed API responses and errors
-
-For a committed insertion (keyword and autocomplete are ready; semantic remains pending until full LSA refresh):
-
-```json
-{
-  "operation_id": "insert-18-81234567",
-  "doc_id": 81234567,
-  "status": "indexed",
-  "duplicate": false,
-  "generation": 18,
-  "search_visibility": {
-    "keyword": "ready",
-    "autocomplete": "ready",
-    "semantic": "pending_full_lsa_refresh",
-    "hybrid": "partial_keyword_and_stale_semantic"
-  },
-  "semantic_refresh": {
-    "status": "pending",
-    "refresh_operation_id": "lsa-refresh-18"
-  }
-}
-```
-
-Under this contract, `201` is appropriate after the SQLite active-generation pointer commits because keyword and autocomplete are ready. The insertion `operation_id` identifies this submission and is used for retry/recovery; `refresh_operation_id` identifies the separate full LSA refresh. `GET /api/document-operations/{operation_id}` may report insertion state, while refresh progress is associated with its refresh operation ID. The new document does not become semantically visible until the refresh generation commits. Hybrid responses while pending must set `semantic_coverage: "pending_refresh"`; newly inserted documents may appear as keyword-only with `source: "keyword_only"`, never as semantic matches.
-
-Exact duplicate content:
-
-```json
-{
-  "doc_id": 81234567,
-  "status": "duplicate",
-  "duplicate": true,
-  "duplicate_of": 81234567,
-  "generation": 18
-}
-```
-
-Recommended status codes and stable error codes:
+When incremental semantic publication succeeds, an indexed response reports
+keyword, autocomplete, semantic, and hybrid visibility as `ready`, with
+`semantic_refresh.status` set to `ready`. If no active semantic artifact is
+available or publication fails, the response reports the actual pending
+semantic state. A submission operation ID identifies the insertion and is used
+for retry/recovery; no separate LSA refresh operation is created per document.
 
 | HTTP | Error code | Meaning |
 |---:|---|---|
-| `201` | — | New record committed synchronously: SQLite active generation is updated and keyword/autocomplete visibility is ready; semantic visibility may remain pending under the selected LSA policy |
-| `200` | — | Canonical duplicate returned; or successful idempotency replay |
-| `202` | — | The insertion itself is durably accepted but keyword/autocomplete publication is still pending; includes operation ID. Do not use `202` merely because semantic LSA refresh is pending after an otherwise committed insertion. |
+| `201` | none | New record committed; response reports actual keyword, autocomplete, semantic, and hybrid visibility |
+| `200` | none | Canonical duplicate returned or successful idempotency replay |
+| `202` | none | Insertion is durably accepted but keyword/autocomplete publication is pending; includes operation ID |
 | `400` | `invalid_json` | Malformed JSON body |
 | `409` | `idempotency_key_reused` | Same key submitted with a different canonical request |
 | `409` | `document_id_conflict` | Internal allocation/import collision detected before commit |
 | `413` | `request_too_large` | Body exceeds the byte limit |
 | `415` | `unsupported_media_type` | Wrong content type |
 | `422` | `validation_error` | Unknown/forbidden fields, invalid field values, or no searchable content |
-| `503` | `index_unavailable` | No safe writable generation; an LSA refresh outage does not block keyword/autocomplete insertion under the selected policy |
+| `503` | `index_unavailable` | No safe writable generation |
 | `503` | `index_commit_failed` | Staging/validation failed; prior generation remains active; retry policy depends on idempotency key |
 
-Error bodies should use a stable shape, e.g. `{"error":{"code":"validation_error","message":"body must not be empty","field":"body"}}`. Avoid returning raw filesystem/model errors.
+Error bodies use a stable shape such as
+`{"error":{"code":"validation_error","message":"body must not be empty","field":"body"}}`.
+Raw filesystem/model errors are not returned to clients.
 
 ## 8. One-minute performance contract
 
-Define the requirement as: **for a warm service, one valid single-document request with a body no larger than 100 KiB reaches its configured terminal visibility state within 60 seconds of server receipt**, measured through SQLite active-generation publication and a read-after-write probe for keyword and autocomplete (hybrid reports partial semantic coverage while LSA refresh is pending). Report p50, p95, p99, and maximum across at least 1,000 inserts at a stated concurrency and hardware profile; the hard acceptance threshold is p99 ≤ 60 seconds. Also record cold-start latency separately; startup/model download is not part of the insertion SLO and model downloads must never occur in a request.
+Define the requirement as: **for a warm service, one valid single-document request with a body no larger than 100 KiB reaches its configured terminal visibility state within 60 seconds of server receipt**, measured through publication and read-after-write probes. Report p50, p95, p99, and maximum across at least 1,000 inserts at a stated concurrency and hardware profile; the hard acceptance threshold is p99 ≤ 60 seconds. Also record cold-start latency separately; startup/model download is not part of the insertion SLO and model downloads must never occur in a request.
 
-Synchronous work: request parsing/validation, canonical preprocessing, duplicate/idempotency check, atomic permanent ID reservation, new-term allocation, TF calculation, durable document/Forward/posting/delta-Lexicon writes, consistency validation, autocomplete update, SQLite active-generation commit, and keyword/autocomplete visibility check. No embedding inference or LSA fitting is required for per-document insertion under the selected policy.
+Synchronous work: request parsing/validation, canonical preprocessing, duplicate/idempotency check, atomic permanent ID reservation, new-term allocation, TF calculation, durable document/Forward/posting/delta-Lexicon writes, consistency validation, active-model inference for the new document, semantic artifact publication, autocomplete update, SQLite generation commits, and search visibility checks. LSA fitting and full-corpus embedding rebuilds are not required for per-document insertion.
 
-Deferred work: compaction/base barrel regeneration, cleanup of retired generations, analytics/report aggregation, and corpus-wide LSA refit plus re-embedding. Deferred semantic work means semantic visibility remains pending and cannot be advertised as ready. Full barrel regeneration and full-corpus LSA fitting must never run on the synchronous single-document path.
+Deferred work: compaction/base barrel regeneration, cleanup of retired generations, analytics/report aggregation, and optional corpus-wide LSA refit plus re-embedding. Full barrel regeneration and full-corpus LSA fitting must never run on the synchronous single-document path.
 
-Measure time by stage (validation, dedupe/ID, preprocessing, durable artifact write, cross-index validation, SQLite publication, read-after-write) and include bytes and term counts. Benchmark cold and warm processes, maximum-size documents, concurrent inserts/searches, storage errors and retries. The repository does not currently demonstrate this latency; it is a proposed acceptance target, not an established result.
+Measure time by stage (validation, dedupe/ID, preprocessing, durable artifact write, cross-index validation, SQLite publication, read-after-write) and include bytes and term counts. The benchmark now records cold and warmed reads, concurrent search/autocomplete pairs, and 30 service-level insertions against a disposable full-corpus snapshot. This sample does not establish the 1,000-insertion p99 acceptance target.
 
 ## 9. Decisions that were open during contract drafting
 
@@ -286,16 +260,13 @@ This list preserves design history. The implemented choices are described in
 Section 11; the one-minute insertion target remains open as a performance
 acceptance item, not as an implementation question.
 
-1. Which compatible LSA refresh cadence and operational trigger should move semantic visibility from pending to ready?
-2. Should `/api/search?mode=hybrid` return keyword-only new results with explicit provenance, or omit new documents until LSA refresh? The contract requires clear pending coverage and forbids semantic attribution either way.
-3. Is the API authenticated, and what caller identity scopes client idempotency keys and duplicate visibility?
-4. What corpus-import workflow will pause writers, detect exact collisions with burned reservations, and handle imports whose maximum ID is below the current allocator high-water mark?
-5. Are the proposed content, tag, and request-size limits appropriate for the user interface and expected documents?
-6. Is one-document JSON request submission sufficient, or is a separate batch/file-import contract required later?
-7. Should SQLite use WAL or rollback-journal mode in deployment, and what local-filesystem and backup cadence can guarantee that every returned reservation is preserved (zero reservation RPO)?
-8. What exact delta-Lexicon version/schema and combined-reader rollout are required while keeping the current base loader unchanged?
-9. Is exact normalized content deduplication sufficient, and for how long should fingerprints be retained?
-10. What insertion rate and concurrency should accompany the 60-second p99 target?
+1. Is the API authenticated, and what caller identity scopes client idempotency keys and duplicate visibility?
+2. What corpus-import workflow will pause writers, detect exact collisions with burned reservations, and handle imports whose maximum ID is below the current allocator high-water mark?
+3. Are the content, tag, and request-size limits appropriate for the user interface and expected documents?
+4. Is one-document JSON request submission sufficient, or is a separate batch-import contract required later?
+5. What local-filesystem and backup cadence can guarantee that every returned reservation is preserved (zero reservation RPO)?
+6. Is exact normalized content deduplication sufficient, and for how long should fingerprints be retained?
+7. What insertion rate and concurrency should accompany the 60-second p99 target?
 
 ## 10. Contract acceptance checklist
 
@@ -335,10 +306,11 @@ integrity check and is deferred.
 
 Search and autocomplete capture a published generation; reservations alone are
 not searchable. Keyword and autocomplete become ready with generation commit.
-New documents without vectors can enter hybrid results as `keyword_only`; no
-synthetic semantic score is assigned. Full-corpus LSA refresh has a separate
-build and atomic publication path documented in
-`phase-08-semantic-refresh.md`.
+When incremental semantic publication is ready, new documents are searchable
+in semantic and hybrid modes. If vector publication is pending, hybrid results
+label keyword-only documents and do not assign synthetic semantic scores.
+Administrative full-corpus LSA refresh has a separate build and publication
+path documented in `phase-08-semantic-refresh.md`.
 
 For interrupted content publications, a submission retry resumes a
 checksum-valid unpublished generation. If recorded staging/promoted artifacts
@@ -411,10 +383,12 @@ hardware, OS, Python, SQLite, invocation, and concurrency details. Failures
 are listed and cause a nonzero exit; the 1,000-submission target is reported
 as passed only when at least 1,000 measured submissions succeed, none fail,
 all pass both visibility checks, and end-to-end visibility p99 is at or below
-60 seconds. No completed benchmark result is currently recorded, so the
-60-second performance target remains unverified. The root README records a
-later full-suite result of 964 passed and 7 skipped; the roadmap labels older
-791/7 counts as historical. These are results from separate runs. SQLite backup/restore has
+60 seconds. A 30-insertion benchmark has been completed against a disposable
+50,083-document corpus: median 2.806 s, p95 8.660 s, maximum 8.891 s. The
+1,000-insertion p99 acceptance target remains unverified. The requirements
+audit records a previous full-suite result of 985 passed and 7 skipped;
+earlier 964/7, 961/7, and 791/7 counts are historical results from separate
+runs. SQLite backup/restore has
 guidance but no automated
 backup/restore acceptance test. These are remaining verification limits, not
 guarantees.

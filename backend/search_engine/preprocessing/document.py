@@ -15,6 +15,7 @@ class Document:
     accepted_answer_id: Optional[int] = None
     source_url: Optional[str] = None
     author_display_name: Optional[str] = None
+    author_profile_url: Optional[str] = None
     title_tokens: list[str] = field(default_factory=list)
     body_tokens: list[str] = field(default_factory=list)
     tag_tokens: list[str] = field(default_factory=list)

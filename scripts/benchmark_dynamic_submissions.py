@@ -6,19 +6,23 @@ Example (PowerShell):
     --count 1000 --warmup 5 --body-bytes 256
 
 The root must be empty. The benchmark creates a deterministic 20-document base
-corpus there and retains the generated fixture for inspection. It never points
-at CODEATLAS_ROOT and refuses to run against a non-empty directory. Each
-measured insert is searched by its unique normalized term, then queried through
-autocomplete for that exact term. Acceptance percentiles use elapsed time from
-before submit through both successful visibility probes.
+corpus there and retains the generated fixture for inspection. It also makes a
+disposable hard-linked (or copied) base snapshot from --corpus-root for real
+corpus insertion measurements. It never mutates either source root. Each
+measured fixture insert is searched by its unique normalized term, then queried
+through autocomplete for that exact term. The report separates first-request,
+warmed, concurrent, and full-corpus insertion measurements.
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import ctypes
 import json
 import math
 import os
 import platform
+import shutil
 import sqlite3
 import sys
 import time
@@ -26,6 +30,7 @@ from pathlib import Path
 from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "backend"))
 
 from search_engine.autocomplete.autocomplete_service import GenerationAwareAutocompleteService  # noqa: E402
@@ -82,6 +87,99 @@ def summarize_submission_samples(samples: list[dict], metric: str) -> dict:
         "p95_ms": round(percentile(values, .95) * 1000, 3),
         "p99_ms": round(percentile(values, .99) * 1000, 3),
         "max_ms": round(max(values) * 1000, 3),
+    }
+
+
+def summarize_latencies_ms(values: list[float]) -> dict:
+    """Summarize elapsed seconds with nearest-rank percentiles."""
+    if not values:
+        return {"sample_count": 0, "p50_ms": None, "p95_ms": None, "max_ms": None}
+    return {
+        "sample_count": len(values),
+        "p50_ms": round(percentile(values, .50) * 1000, 3),
+        "p95_ms": round(percentile(values, .95) * 1000, 3),
+        "max_ms": round(max(values) * 1000, 3),
+    }
+
+
+def machine_specifications() -> dict:
+    """Collect available host details without requiring optional packages."""
+    memory_bytes = None
+    if os.name == "nt":
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        status = MemoryStatus()
+        status.dwLength = ctypes.sizeof(status)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            memory_bytes = int(status.ullTotalPhys)
+    elif hasattr(os, "sysconf"):
+        try:
+            memory_bytes = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        except (ValueError, OSError):
+            pass
+    return {
+        "platform": platform.platform(),
+        "processor": platform.processor() or "unspecified",
+        "logical_cpu_count": os.cpu_count(),
+        "physical_memory_bytes": memory_bytes,
+    }
+
+
+def prepare_full_corpus_root(source: Path, destination: Path) -> int:
+    """Create a disposable base snapshot using hard links where available."""
+    if destination.exists():
+        raise ValueError(f"full-corpus benchmark destination already exists: {destination}")
+    source_documents = source / "data" / "processed" / "documents.jsonl"
+    source_lexicon = source / "indexes" / "lexicon"
+    if not source_documents.is_file() or not (source_lexicon / "lexicon.jsonl").is_file():
+        raise ValueError("corpus root must contain processed documents and indexes/lexicon/lexicon.jsonl")
+    with source_documents.open("rb") as source:
+        document_count = sum(1 for line in source if line.strip())
+    destination_documents = destination / "data" / "processed" / "documents.jsonl"
+    destination_documents.parent.mkdir(parents=True)
+    try:
+        os.link(source_documents, destination_documents)
+    except OSError:
+        shutil.copy2(source_documents, destination_documents)
+    for source_file in source_lexicon.rglob("*"):
+        if not source_file.is_file():
+            continue
+        target = destination / "indexes" / "lexicon" / source_file.relative_to(source_lexicon)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(source_file, target)
+        except OSError:
+            shutil.copy2(source_file, target)
+    return document_count
+
+
+def benchmark_full_corpus_insertions(source: Path, destination: Path, *, repetitions: int,
+                                     body: str) -> dict:
+    """Measure real service insertion against a disposable copy of the corpus."""
+    document_count = prepare_full_corpus_root(source, destination)
+    state = DynamicStateStore(destination)
+    publisher = GenerationPublisher(state)
+    service = DocumentSubmissionService(state, publisher)
+    samples = []
+    for index in range(repetitions):
+        term = unique_searchable_term(2_000_000 + index)
+        started = time.perf_counter()
+        outcome = service.submit({"title": f"{term} full corpus benchmark", "body": f"{term} {body}"})
+        elapsed = time.perf_counter() - started
+        if outcome.status_code not in (200, 201):
+            raise RuntimeError(f"full-corpus insertion {index + 1} returned {outcome.status_code}")
+        samples.append(elapsed)
+    return {
+        "base_document_count": document_count,
+        "repetitions": repetitions,
+        "successful_insertions": len(samples),
+        "latency": summarize_latencies_ms(samples),
+        "timing_boundary": "service.submit() only; base state initialization excluded",
+        "disposable_root": str(destination),
     }
 
 
@@ -235,9 +333,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="measured submissions to attempt (acceptance requires 1000 successes)")
     parser.add_argument("--body-bytes", type=int, default=256)
     parser.add_argument("--warmup", type=int, default=5)
+    parser.add_argument("--repetitions", type=int, default=30,
+                        help="warmed request and full-corpus insertion repetitions (minimum 30)")
+    parser.add_argument("--concurrency", type=int, default=6,
+                        help="simultaneous search/autocomplete request pairs")
+    parser.add_argument("--corpus-root", type=Path, default=ROOT,
+                        help="source root for the disposable full-corpus insertion run")
     args = parser.parse_args(argv)
-    if args.count < 1 or args.body_bytes < 1 or args.warmup < 0:
-        parser.error("count/body-bytes must be positive and warmup must be non-negative")
+    if args.count < 1 or args.body_bytes < 1 or args.warmup < 0 or args.repetitions < 30 or args.concurrency < 1:
+        parser.error("count/body-bytes/concurrency must be positive, warmup non-negative, repetitions at least 30")
 
     root = args.root.expanduser().resolve()
     try:
@@ -268,6 +372,25 @@ def main(argv: list[str] | None = None) -> int:
         generation_publisher=publisher,
     )
     body = "benchmark corpus token " + ("x " * max(1, (args.body_bytes - 24) // 2))
+
+    # Capture a true first request against a fresh runtime before any warmup or
+    # measured requests populate its generation and autocomplete caches.
+    cold_term = unique_searchable_term(1_500_000)
+    cold_outcome = service.submit({"title": f"{cold_term} cold-start probe", "body": f"{cold_term} {body}"})
+    cold_search_started = time.perf_counter()
+    cold_results = search_service.search(cold_term, limit=10)
+    cold_search_seconds = time.perf_counter() - cold_search_started
+    cold_auto_started = time.perf_counter()
+    cold_suggestions = autocomplete.suggest(cold_term, limit=10)
+    cold_auto_seconds = time.perf_counter() - cold_auto_started
+    cold_start = {
+        "search_ms": round(cold_search_seconds * 1000, 3),
+        "autocomplete_ms": round(cold_auto_seconds * 1000, 3),
+        "valid_results": any(result.doc_id == cold_outcome.body["doc_id"] for result in cold_results)
+        and cold_term in cold_suggestions,
+    }
+    if not cold_start["valid_results"]:
+        raise RuntimeError("cold-start read-after-write probes failed")
 
     warmup_failures = []
     for index in range(args.warmup):
@@ -309,6 +432,31 @@ def main(argv: list[str] | None = None) -> int:
         samples.append(sample)
     elapsed = time.perf_counter() - run_started
 
+    # Repeated warmed read requests, then a concurrent batch against the same
+    # stable generation. Every request validates the expected inserted result.
+    request_term = unique_searchable_term(args.count - 1)
+
+    def timed_request_pair():
+        started = time.perf_counter()
+        results = search_service.search(request_term, limit=10)
+        suggestions = autocomplete.suggest(request_term, limit=10)
+        duration = time.perf_counter() - started
+        valid = bool(results) and request_term in suggestions
+        return duration, valid
+
+    warmed_pairs = [timed_request_pair() for _ in range(args.repetitions)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as executor:
+        concurrent_pairs = list(executor.map(lambda _index: timed_request_pair(),
+                                             range(args.repetitions * args.concurrency)))
+    if not all(valid for _duration, valid in warmed_pairs + concurrent_pairs):
+        raise RuntimeError("warmed or concurrent request returned invalid results")
+
+    corpus_source = args.corpus_root.expanduser().resolve()
+    corpus_destination = root / "full-corpus-insertions"
+    full_corpus = benchmark_full_corpus_insertions(
+        corpus_source, corpus_destination, repetitions=args.repetitions, body=body
+    )
+
     successful = sum(sample["status"] == "success" for sample in samples)
     failed = len(samples) - successful
     submission_latency = summarize_submission_samples(samples, "submission_latency")
@@ -317,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
     result = {
         "fixture_root": str(root),
         "fixture": "deterministic 20-document base corpus; generated submissions retained under this disposable root",
-        "invocation": f"python scripts/benchmark_dynamic_submissions.py --root {root} --count {args.count} --warmup {args.warmup} --body-bytes {args.body_bytes}",
+        "invocation": f"python scripts/benchmark_dynamic_submissions.py --root {root} --count {args.count} --warmup {args.warmup} --body-bytes {args.body_bytes} --repetitions {args.repetitions} --concurrency {args.concurrency} --corpus-root {corpus_source}",
         "concurrency": 1,
         "warmup": {"runs": args.warmup, "run_numbers": list(range(1, args.warmup + 1)),
                     "excluded_from_samples": True, "failures": warmup_failures},
@@ -332,7 +480,18 @@ def main(argv: list[str] | None = None) -> int:
             "keyword_visibility": summarize_submission_samples(samples, "keyword_visibility"),
             "autocomplete_visibility": summarize_submission_samples(samples, "autocomplete_visibility"),
         },
-        "hardware": platform.platform() + "; " + (platform.processor() or "processor unspecified"),
+        "hardware": machine_specifications(),
+        "corpus": {"fixture_documents": 20, "full_corpus_source": str(corpus_source),
+                   "full_corpus_document_count": full_corpus["base_document_count"]},
+        "cold_start_requests": cold_start,
+        "warmed_requests": summarize_latencies_ms([duration for duration, _valid in warmed_pairs]),
+        "concurrent_requests": {
+            "workers": args.concurrency,
+            "request_pairs": len(concurrent_pairs),
+            "latency": summarize_latencies_ms([duration for duration, _valid in concurrent_pairs]),
+            "all_results_valid": all(valid for _duration, valid in concurrent_pairs),
+        },
+        "full_corpus_insertions": full_corpus,
         "python": sys.version,
         "sqlite": sqlite3.sqlite_version,
         "body_bytes_requested": args.body_bytes,

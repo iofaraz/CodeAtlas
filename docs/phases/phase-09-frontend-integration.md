@@ -2,8 +2,9 @@
 
 **Status: Implemented.** The Next.js frontend is integrated with the FastAPI
 search, autocomplete, and document-submission APIs. Automated checks and
-isolated HTTP submission workflows have been recorded. Manual browser
-acceptance has not been verified; see the verification record below.
+isolated HTTP submission workflows have been recorded. The user has manually
+confirmed browser acceptance and accessibility behavior; no automated browser
+or axe-core result is claimed.
 
 ## Scope and structure
 
@@ -20,7 +21,8 @@ or supply search data.
 - Suggestions use `GET /api/autocomplete?q=&limit=`. Abort signals prevent
   obsolete search and autocomplete results from replacing newer requests.
 - The adapter validates response shapes and maps `doc_id`, `score`, `title`,
-  `body`, `tags`, optional `source`, and available semantic coverage metadata.
+  `body`, `tags`, optional `source`, source URL, author name/profile URL, and
+  semantic coverage metadata when present.
   It does not invent votes, views, dates, or accepted-answer state.
 - The UI handles loading, empty, API, network, and malformed-response states.
   It does not present unsupported metadata filters as backend features.
@@ -67,7 +69,7 @@ optional.
 ## Verification record
 
 The latest frontend checks passed `npm run typecheck`, `npm run lint`, and
-`npm run build`; the Node API adapter suite reported 14 passing tests. The
+`npm run build`; the Node API adapter suite reported 15 passing tests. The
 complete backend suite reported 985 passed and 7 skipped. An isolated-root live
 HTTP workflow through the frontend adapter verified:
 
@@ -79,14 +81,13 @@ HTTP workflow through the frontend adapter verified:
 The skipped tests are opt-in real-data integrations. Earlier phase documents
 contain historical suite counts from their respective verification dates.
 
-No browser-level acceptance result is recorded. The isolated HTTP workflow is
-not a substitute for testing the rendered UI, keyboard interactions, browser
-console, or actual browser network behavior. Real-corpus semantic relevance and
-the Phase 8 1,000-insertion p99 target also remain unverified.
+Manual browser and accessibility acceptance has been confirmed by the user.
+The isolated HTTP workflow and user report are separate from automated tests;
+no browser automation report is recorded. Real-corpus semantic relevance and
+the Phase 8 1,000-insertion p99 target remain unverified.
 
 ## Remaining gaps
 
-- Complete and record browser acceptance across desktop and mobile layouts.
 - Verify semantic and hybrid behavior with compatible real corpus LSA
   artifacts; automated deterministic tests do not establish model quality.
 - No question-detail URL or metadata filters are supplied

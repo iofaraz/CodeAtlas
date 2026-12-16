@@ -24,9 +24,9 @@ The preprocessing script reads `data/raw/Posts.xml` and writes the processed doc
 
 ## 3. Search request flow
 
-`GET /api/search` validates the query, positive result limit, and mode. Keyword mode normalizes and tokenizes the query, resolves terms using the Lexicon, loads relevant barrels, retrieves OR candidates, ranks them with weighted title/body/tag TF-IDF plus bounded Stack Exchange score and view-count contributions, and hydrates results from the processed document store. It returns the established keyword result shape.
+`GET /api/search` validates the query, positive result limit, and mode. Keyword mode normalizes and tokenizes the query, requires every unique term to resolve in the Lexicon, loads relevant barrels, retrieves the intersection of documents containing all query terms, ranks them with weighted title/body/tag TF-IDF plus bounded Stack Exchange score and view-count contributions, and hydrates results from the processed document store. An unresolved term or partial match yields no keyword result.
 
-Semantic mode represents the query using the matching embedding model and searches the semantic index. Hybrid mode combines keyword and semantic results using Reciprocal Rank Fusion. These modes share the `/api/search` route; `/api/semantic-search` is also mounted for semantic and hybrid requests. Search, autocomplete, and semantic resources are warmed once during startup and cached. If semantic resources are unavailable, semantic requests fail with a generic unavailable response; keyword mode remains usable. Cold startup is longer because it loads these query artifacts before serving traffic.
+Semantic mode represents the query using the matching embedding model and searches the semantic index. Hybrid mode combines keyword and semantic results using Reciprocal Rank Fusion. These modes share the `/api/search` route; `/api/semantic-search` is also mounted for semantic and hybrid requests. Search, autocomplete, and semantic resources are warmed once during startup and cached. If semantic resources are unavailable, semantic requests fail with a generic unavailable response; keyword mode remains usable. Cold startup is longer because it loads these query artifacts before serving traffic. Dynamic submissions use the active fitted LSA model to embed only the submitted document, publish cumulative vectors against the new content generation, and expose the vector to semantic and hybrid retrieval.
 
 The Next.js frontend calls the FastAPI search and autocomplete routes and
 provides structured JSON and plain-text document submission, including local
@@ -56,7 +56,8 @@ The two submission routes are `POST /api/documents` and
 thread so they do not hold the ASGI event loop. A submission reserves ID/term
 state in SQLite, builds immutable delta artifacts, validates them, and publishes by switching
 the active generation pointer. Search and autocomplete readers capture a
-generation snapshot. Semantic coverage for newly added documents remains
-pending until a compatible full-corpus LSA refresh is published. The frontend
-and generation-aware backend behavior are implemented; browser acceptance,
-deployment, and the 1,000-submission latency target remain unverified.
+generation snapshot. Semantic vectors for newly added documents are updated
+incrementally for each new content generation without refitting the active
+model. Manual browser acceptance and accessibility testing have been confirmed
+by the user. Deployment and the 1,000-submission latency target remain
+unverified.

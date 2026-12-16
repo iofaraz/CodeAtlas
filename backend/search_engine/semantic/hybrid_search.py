@@ -56,6 +56,7 @@ def reciprocal_rank_fusion(
             tags=first_seen[d].tags,
             source_url=first_seen[d].source_url,
             author_display_name=first_seen[d].author_display_name,
+            author_profile_url=first_seen[d].author_profile_url,
             source=(
                 "hybrid" if semantic_result_ids is None or d in semantic_result_ids
                 else "keyword_only"

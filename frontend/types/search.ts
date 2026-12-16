@@ -10,6 +10,7 @@ export interface SearchResult {
   source?: string;
   sourceUrl?: string;
   authorDisplayName?: string;
+  authorProfileUrl?: string;
 }
 
 export interface SearchParams {

@@ -14,6 +14,7 @@ class SearchResult:
     tags: list[str]
     source_url: str | None = None
     author_display_name: str | None = None
+    author_profile_url: str | None = None
 
 
 @dataclass

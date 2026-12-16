@@ -368,7 +368,7 @@ def test_failed_lsa_refresh_cleans_staging_and_does_not_publish(tmp_path):
     assert publisher.active_generation_id() == "base"
 
 
-def test_dynamic_submission_updates_semantic_and_hybrid_search(tmp_path):
+def test_dynamic_submission_updates_semantic_and_hybrid_search_without_full_rebuild(tmp_path, monkeypatch):
     from backend.search_engine.indexing.barrels import BarrelGenerator, BarrelMetadata, BarrelStorage
     from backend.search_engine.indexing.delta_index import DeltaIndexBuilder
     from backend.search_engine.indexing.forward_index import ForwardIndex
@@ -382,7 +382,7 @@ def test_dynamic_submission_updates_semantic_and_hybrid_search(tmp_path):
         ResultHydrator,
         SearchService,
     )
-    from backend.search_engine.semantic.document_embeddings import build_document_embeddings
+    from backend.search_engine.semantic import document_embeddings
     from backend.search_engine.semantic.retriever_provider import SemanticRetrieverProvider
     from backend.search_engine.submission_service import DocumentSubmissionService
 
@@ -391,7 +391,24 @@ def test_dynamic_submission_updates_semantic_and_hybrid_search(tmp_path):
     semantic_dir = root / "indexes" / "semantic"
     model = LsaModel.fit(doc_path, dimension=2, min_df=1, max_terms=100)
     model.save(semantic_dir)
-    build_document_embeddings(doc_path, semantic_dir, model)
+    document_embeddings.build_document_embeddings(doc_path, semantic_dir, model)
+
+    # Incremental submission must retain the fitted model and only embed the
+    # submitted text; it must not refit or run the corpus embedding builder.
+    original_embed_documents = LsaModel.embed_documents
+    embedded_batches = []
+
+    def record_embeddings(active_model, texts):
+        embedded_batches.append(list(texts))
+        return original_embed_documents(active_model, texts)
+
+    monkeypatch.setattr(LsaModel, "fit", lambda *_args, **_kwargs: pytest.fail("LSA refit during submission"))
+    monkeypatch.setattr(
+        document_embeddings,
+        "build_document_embeddings",
+        lambda *_args, **_kwargs: pytest.fail("full-corpus embedding rebuild during submission"),
+    )
+    monkeypatch.setattr(LsaModel, "embed_documents", record_embeddings)
 
     state = DynamicStateStore(root)
     publisher = GenerationPublisher(state)
@@ -439,6 +456,8 @@ def test_dynamic_submission_updates_semantic_and_hybrid_search(tmp_path):
     assert outcome.body["search_visibility"]["keyword"] == "ready"
     assert outcome.body["search_visibility"]["semantic"] == "ready"
     assert outcome.body["search_visibility"]["hybrid"] == "ready"
+    assert len(embedded_batches) == 1
+    assert len(embedded_batches[0]) == 1
 
     # Keyword search finds both existing and newly submitted documents.
     kw_new = hybrid.search("quasar", limit=10, mode="keyword")
@@ -452,6 +471,14 @@ def test_dynamic_submission_updates_semantic_and_hybrid_search(tmp_path):
     assert 1 in [r.doc_id for r in sem_outcome.results]
     assert sem_outcome.semantic_coverage["status"] == "ready"
     assert sem_outcome.semantic_coverage["pending_document_count"] == 0
+
+    # The published artifact contains all previous vectors plus the new one,
+    # and declares the same content generation as the active publisher.
+    active_reference = publisher.active_semantic_reference()
+    active_semantic_dir = root / active_reference.artifact_path / "semantic"
+    active_index = load_embeddings(active_semantic_dir)
+    assert new_doc_id in {int(doc_id) for doc_id in active_index.doc_ids}
+    assert active_index.metadata["corpus_generation_id"] == publisher.active_generation_id()
 
     # Hybrid search retrieves the new document too.
     hyb_results = hybrid.search("alpha quasar", limit=10, mode="hybrid")

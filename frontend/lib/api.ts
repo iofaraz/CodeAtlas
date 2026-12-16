@@ -130,6 +130,7 @@ export function mapSearchResponse(payload: unknown, mode: SearchMode): SearchRes
       ...(typeof item.source === "string" ? { source: item.source } : {}),
       ...(typeof item.source_url === "string" ? { sourceUrl: item.source_url } : {}),
       ...(typeof item.author_display_name === "string" ? { authorDisplayName: item.author_display_name } : {}),
+      ...(typeof item.author_profile_url === "string" ? { authorProfileUrl: item.author_profile_url } : {}),
     };
   });
   if ((payload.total as number) < results.length) {

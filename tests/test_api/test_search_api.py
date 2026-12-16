@@ -147,6 +147,25 @@ def test_search_returns_expected_response_fields_and_types(client, search_servic
     search_service.search.assert_called_once_with("binary tree", 10)
 
 
+def test_search_exposes_direct_author_profile_url(client, search_service):
+    search_service.search.return_value = [
+        SearchResult(
+            17, 4.25, "Question", "Body", [],
+            source_url="https://cs.stackexchange.com/questions/17",
+            author_display_name="Ada",
+            author_profile_url="https://cs.stackexchange.com/users/123",
+        )
+    ]
+
+    response = client.get("/api/search", params={"q": "question"})
+
+    assert response.status_code == 200
+    result = response.json()["results"][0]
+    assert result["source_url"] == "https://cs.stackexchange.com/questions/17"
+    assert result["author_display_name"] == "Ada"
+    assert result["author_profile_url"] == "https://cs.stackexchange.com/users/123"
+
+
 def test_search_returns_empty_results_when_no_documents_match(client, search_service):
     search_service.search.return_value = []
 

@@ -6,7 +6,9 @@ from scripts.benchmark_dynamic_submissions import (
     _initialize_fixture,
     acceptance_passed,
     measure_submission_visibility,
+    prepare_full_corpus_root,
     percentile,
+    summarize_latencies_ms,
     summarize_submission_samples,
     unique_searchable_term,
     verify_visibility,
@@ -61,6 +63,29 @@ def test_empty_metric_reports_zero_samples_without_percentiles() -> None:
         "p99_ms": None,
         "max_ms": None,
     }
+
+
+def test_latency_summary_reports_median_and_nearest_rank_p95() -> None:
+    summary = summarize_latencies_ms([.001, .002, .003, .004])
+
+    assert summary == {
+        "sample_count": 4,
+        "p50_ms": 2,
+        "p95_ms": 4,
+        "max_ms": 4,
+    }
+
+
+def test_full_corpus_snapshot_copies_required_base_artifacts(tmp_path) -> None:
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    _initialize_fixture(source)
+
+    count = prepare_full_corpus_root(source, destination)
+
+    assert count == 20
+    assert (destination / "data/processed/documents.jsonl").is_file()
+    assert (destination / "indexes/lexicon/lexicon.jsonl").is_file()
 
 
 def test_fixture_refuses_to_overwrite_existing_data(tmp_path) -> None:

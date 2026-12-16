@@ -37,24 +37,29 @@ data if preserving submitted documents.
 ## Verification record
 
 Final verification for the backend runtime repair passed `npm run typecheck`,
-`npm run lint`, and `npm run build`; the Node API adapter suite reported 14
-passing tests. The complete backend suite reported 985 passed and 7 skipped.
+`npm run lint`, and `npm run build`; the Node API adapter suite reported 15
+passing tests. The complete backend suite previously reported 985 passed and 7 skipped.
 These are automated checks, not browser acceptance. The skips are opt-in
 real-data integrations.
 
-No browser acceptance result is recorded. The Phase 8 1,000-insertion p99
-benchmark has not been completed.
+Manual browser and accessibility acceptance has been confirmed by the user.
+No automated Playwright or axe-core report is claimed. The benchmark includes
+30 full-corpus insertions, but the Phase 8 1,000-insertion p99 acceptance test
+has not been completed.
 
 ## Remaining verification and known limits
 
-- Perform manual browser acceptance for search modes, autocomplete, empty query,
-  loading transitions, retry, and console/network errors.
+- Browser search modes, autocomplete, empty query, loading, retry, and
+  accessibility behavior were manually accepted by the user; no browser
+  automation report is available in the repository.
 - Build and verify semantic/hybrid requests against a compatible real LSA
   artifact; deterministic tests do not establish semantic relevance quality.
 - Search uses offset pagination; hybrid mode pages through its configured
   top-100 fusion candidate window. The API has no metadata filters.
-- Search result links are not question-detail routes because the API does not
-  provide a Stack Exchange URL.
+- Question links use the source `Link` field or a canonical question URL for
+  older corpus records. Author profile links are available only after processed
+  records contain a valid source owner ID; current generated records predate
+  that field.
 - The one-minute p99 dynamic-submission target and production memory/latency
   targets remain unverified.
 

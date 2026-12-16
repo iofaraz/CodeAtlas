@@ -53,12 +53,14 @@ Lexicon → Trie → autocomplete
 Search services → FastAPI routes
 ```
 
-LSA is the supported semantic embedding method. No claim is made here
-about human-evaluated retrieval quality, browser acceptance, or production performance;
-those remain unverified.
+LSA is the supported semantic embedding method. Human-evaluated retrieval
+quality and production performance remain unverified. Manual browser
+acceptance and accessibility testing have been confirmed by the user; no
+automated browser audit is claimed.
 
 ## Project targets and planned work
 
-Dynamic indexing and the Next.js interface are implemented. The roadmap's
-latency, memory, and Phase 8 1,000-insertion targets are not measured outcomes;
-browser acceptance and deployment also remain incomplete.
+Dynamic indexing and the Next.js interface are implemented. A 30-insertion
+full-corpus benchmark is recorded in the requirements audit; the Phase 8
+1,000-insertion p99 and large-corpus memory targets remain open. Browser
+acceptance is manually verified; deployment remains incomplete.

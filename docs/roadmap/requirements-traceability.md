@@ -19,7 +19,7 @@ that every required feature is implemented and tested.
 | FR-04 | File-based index storage | 3 | Inspect saved index files |
 | FR-05 | Barrel partitioning | 4 | Partition retrieval tests |
 | FR-06 | Single-word search | 5 | Search test cases |
-| FR-07 | Multi-word search | 5 | Multi-term query tests |
+| FR-07 | Multi-word search | 5 | AND/intersection tests require all unique terms to resolve and match; partial and unresolved-term queries return no results |
 | FR-08 | Relevance ranking | 5 | Weighted title/body/tag TF-IDF plus bounded metadata contribution; relevance evaluation remains pending |
 | FR-09 | Metadata-based ranking | 5 | Stack Exchange score and view count affect keyword ranking; ranker and service/store regression tests |
 | FR-10 | Semantic search | 6 | Deterministic retrieval tests; real-model quality evaluation remains pending |
@@ -28,9 +28,9 @@ that every required feature is implemented and tested.
 | FR-13 | Dynamic document addition | 8 | Ingestion tests |
 | FR-14 | JSON input | 8/9 | Structured API plus browser JSON file import; parser tests cover Stack Exchange and processed CodeAtlas records |
 | FR-15 | Plain-text input | 8/9 | Text API plus browser `.txt` file import; text ingestion tests |
-| FR-16 | Manual document input | 8/9 | Structured/text UI forms and API tests; browser acceptance unverified |
+| FR-16 | Manual document input | 8/9 | Structured/text UI forms and API tests; user manually confirmed browser acceptance |
 | FR-17 | Non-blocking index updates | 8 | Submission indexing is offloaded from the ASGI event loop; API regression test and generation concurrency tests |
-| FR-18 | Professional frontend | 9 | Frontend build/type/lint and API adapter tests; browser acceptance unverified |
+| FR-18 | Professional frontend | 9 | Frontend build/type/lint and API adapter tests; user manually confirmed browser and accessibility acceptance; no automated browser audit claimed |
 | FR-19 | Paginated search results | 9 | Ten-result UI pages with API offset/total contract; backend and frontend API tests |
 
 ## 3. Performance Requirements
@@ -40,7 +40,7 @@ that every required feature is implemented and tested.
 | PR-01 | Single-word search | Under 500 ms | 318.7 ms live API after startup warm-up; 86.3 ms median across direct warmed service calls |
 | PR-02 | Five-word search | Under 1.5 seconds | 281.6 ms live API after startup warm-up; 279.5 ms median across direct warmed service calls |
 | PR-03 | Autocomplete | Under 100 ms | 22.5 ms live API plus 40 ms UI debounce; parallel-load timing is higher |
-| PR-04 | New document indexing | Within 1 minute | Indexing benchmark |
+| PR-04 | New document indexing | Within 1 minute | 30 service-level insertions against a disposable 50,083-document corpus: median 2.806 s, p95 8.660 s; 1,000-insertion p99 acceptance remains unverified |
 | PR-05 | RAM below 100,000 documents | At most 2 GB | Uvicorn process working set measured at 310.7 MiB with 50,083 documents and semantic artifacts loaded |
 | PR-06 | RAM above 100,000 documents | At most 4 GB | Not verified; no >100,000-document corpus is available |
 
@@ -49,15 +49,16 @@ that every required feature is implemented and tested.
 | ID | Requirement | Verification |
 |---|---|---|
 | DR-01 | At least 45,000 distinct documents | Count processed documents |
-| DR-02 | Median document length at least 100 words | 124 whitespace-separated title/body words; tokenizer median is 130 tokens |
+| DR-02 | Median document length at least 100 words | Processing report: 124 whitespace-separated words and 130 tokens; separately supplied dataset audit: 128-word title/body median. Both word medians exceed 100. |
 | DR-03 | At least two metadata fields contribute to ranking | Community score and view count terms in ranker, with ranking and end-to-end wiring tests |
 
 Phase 2 verification:
 - DR-01: **Satisfied** - 50,083 distinct question documents were processed.
-- DR-02: **Satisfied for the recorded word-count definition** - median
-  whitespace-separated title-plus-body length is 124 words. Token count is
-  130; the project records both measurements because tokenization is not the
-  same as word counting.
+- DR-02: **Satisfied** - the processing report records a 124-word
+  whitespace-separated median (130 tokens), and the separately supplied
+  dataset audit reports a 128-word median. Both word-based measures exceed
+  the 100-word threshold; the reports are distinct evidence and use their
+  recorded calculations.
 - DR-03: **Satisfied** - keyword ranking uses Stack Exchange community score
   and view count in addition to term frequency and field weights.
 
@@ -91,20 +92,21 @@ Phase 2 verification:
 | Search and ranking | Keyword metadata ranking implemented and tested; relevance-quality evaluation remains pending |
 | Semantic search | Implemented and deterministically tested; real pretrained model, real-data integration, and quality remain unverified |
 | Autocomplete | Implemented and deterministically tested; real-Lexicon performance remains unverified |
-| Dynamic content addition | Implemented and deterministically/API tested; performance target unverified |
-| Frontend | Implemented with file import and API integration; browser acceptance unverified |
-| Performance verification | Single/five-word search, autocomplete, and under-100k process memory measured on this machine; concurrent load and >100k memory remain open |
-| Dataset attribution | License provenance documented; exact dump release and per-author attribution are not verified |
+| Dynamic content addition | Implemented and deterministically/API tested; incremental LSA regression verified; 30 insertion samples measured, 1,000-insertion p99 target remains open |
+| Frontend | Implemented with file import and API integration; browser/accessibility manually verified by the user; no automated browser report |
+| Performance verification | Search/autocomplete concurrency and 30 full-corpus insertions measured at service level; 1,000-insertion p99 and >100k memory remain open |
+| Dataset attribution | Archive and supplied license evidence documented; direct profile URLs and user-name joins are implemented for reprocessed data, but the current processed corpus has no author names/profile URLs and full attribution is pending |
 | Deployment | Not Started; no public URL |
 
 Only requirements that have been implemented and
 verified should be marked Complete.
 
-The latest full-suite result is **985 passed, 7 skipped**. The skips are
-opt-in real-data integration tests. The frontend adapter suite has 14 tests;
-typecheck, lint, and production build passed. The live latency and memory
-results are machine-specific and do not establish production behavior,
-semantic relevance quality, or browser acceptance. See
+The latest recorded full-suite result is **985 passed, 7 skipped**. The skips
+are opt-in real-data integration tests. The frontend adapter suite reports
+15 passing tests; typecheck, lint, and production build passed. User-reported
+manual browser/accessibility verification is separate from automated tests.
+Latency and memory results are machine-specific and do not establish production
+behavior or semantic relevance quality. See
 [the complete requirements audit](../requirements-audit.md) for measurements
 and remaining gaps.
 

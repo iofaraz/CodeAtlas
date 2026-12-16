@@ -1,6 +1,6 @@
 # Project requirements audit
 
-Audit date: 2026-12-14. This review compares the project to
+Audit date: 2026-12-16. This review compares the project to
 [`DSA Project Description SE16.pdf`](../DSA%20Project%20Description%20SE16.pdf),
 checks the implementation and tests, and runs the configured full-corpus API.
 
@@ -10,14 +10,16 @@ checks the implementation and tests, and runs the configured full-corpus API.
 |---|---|---|
 | Lexicon, Forward Index, and Inverted Index | Implemented | File-backed formats and generation tests are present; dynamic operational state in SQLite does not store the base indexing structures. |
 | Barrels | Implemented | Barrels partition the inverted index. Search now builds a bounded offset cache and reads only requested term records. |
-| Single and multiword keyword search | Implemented | Relevant term postings are retrieved and field-weighted TF-IDF ranks results. Ordinary multiword queries require every normalized query term to resolve and match. |
+| Single and multiword keyword search | Implemented | AND/intersection semantics require every unique normalized query term to resolve and match; unresolved and partial matches return no results. |
 | Ranking | Implemented with limits | Title/body/tag frequency and field weights plus Stack Exchange score and view count contribute. Token-proximity and date weighting are not implemented; relevance quality has not been judged. |
 | Semantic search | Implemented | Corpus-fitted LSA, cosine retrieval, and hybrid RRF run against the real local artifacts. Search components are warmed before requests. Relevance quality has not been evaluated by human judgments. |
 | Autocomplete | Implemented | Trie startup warm-up, bounded prefix cache, five-result frontend request, and a 40 ms UI debounce. It meets the target in the sequential live check; parallel-load timings do not. |
 | Dynamic additions | Implemented | Structured JSON, plain-text JSON envelope, local JSON/`.txt` browser import, and manual form entry are supported. Index construction is off the ASGI event loop. |
-| Professional frontend | Partially verified | Typecheck, lint, production build, and API adapter tests pass. Manual browser/accessibility acceptance has not been performed. |
-| Dataset size and text length | Meets recorded corpus figures | 50,083 unique processed questions; median title/body length is 124 whitespace-separated words (130 tokenizer terms). The raw dump is not included, so another person cannot reproduce these figures from this checkout alone. |
-| Dataset attribution and license | Not fully verified | [Provenance notes](dataset-provenance.md) record Stack Exchange’s CC BY-SA licensing and the missing exact dump release. Current results retain post IDs but expose neither author attribution nor canonical source URLs. Verify the dump’s license file and add suitable attribution before public redistribution/deployment. |
+| Professional frontend | Manually verified | Typecheck, lint, production build, and API adapter tests passed; the user confirms browser acceptance and accessibility checks. No automated browser/axe-core report is claimed. |
+| Attribution compliance | Partial; corpus refresh needed | Site is visibly identified; direct question links and server-rendered HTML anchors are implemented. Preprocessing now joins `Users.xml` and preserves direct profile URLs, but current processed records contain no names or profile URLs and 1,392 source questions lack numeric owner IDs. |
+| Dataset size and text length | Documented from supplied audit | Generated audit reports 50,083 unique questions; title/body median 128 words, average 163.6 words, with all listed required question fields populated. Audit claims are separate from archive/license evidence. |
+| Dataset archive and license provenance | Documented from supplied evidence | [Provenance notes](dataset-provenance.md) record the 2025-12-31 dump path, 2026-11-15 download, and supplied `license.txt` statement of dump-level CC BY-SA 4.0 plus historical contribution versions. |
+| Incremental LSA vectors | Implemented and service-level regression-tested | The active fitted model transforms each new document once; cumulative vectors bind to the active content generation and semantic/hybrid retrieval tests pass without a corpus refit/build. This regression exercises `DocumentSubmissionService` and retrieval services, not the HTTP submission endpoint end to end. |
 
 ## Runtime diagnosis
 
@@ -66,19 +68,31 @@ not hardware-independent guarantees.
 | Uvicorn process working set | 310.7 MiB | Below 2 GB for this corpus, with semantic data loaded |
 | Startup | Approximately 25 s in this session | Startup now loads query artifacts so first requests stay within target; this is a deployment/readiness consideration |
 | Eight concurrent requests | All returned valid HTTP 200; approximately 1.17–1.66 s each | Correct under tested concurrency, but per-request timing exceeds the autocomplete target under contention |
-| New document indexing | Not measured against the full corpus | The one-minute requirement remains unverified |
+| New document indexing | 30 consecutive submissions against a disposable 50,083-document base: median 2.806 s, p95 8.660 s, max 8.891 s | All 30 succeeded; the 1,000-insertion p99 target remains unverified |
 | Memory with over 100,000 documents | Not measured | No qualifying corpus is available |
 
 The five-word query did not slow down relative to the one-word query in this
-sample. More extensive repeated benchmarks and hardware/load profiles are still
-needed before claiming general performance compliance.
+sample. A repeated submission benchmark was run with the updated
+`scripts/benchmark_dynamic_submissions.py` on 2026-12-16. It used a 20-document
+deterministic fixture for request checks, 30 warmed repetitions, 180 concurrent
+search/autocomplete request pairs at six workers, and 30 insertions against a
+disposable snapshot of the 50,083-document corpus. First-request search and
+autocomplete measured 21.681 ms and 17.542 ms; warmed request-pair median/p95
+was 55.666/216.162 ms; concurrent request-pair median/p95 was
+220.430/742.468 ms. All request results and all 30 full-corpus insertions were
+valid. Full-corpus insertion median/p95 was 2.806/8.660 s. The machine reported
+Windows 11, four logical CPUs, 8,464,916,480 bytes of RAM, and Python 3.13.15.
+The 30-insertion run does not establish the separate 1,000-insertion p99
+requirement. No presentation deck/source file is present in this checkout, so
+these verified results are recorded here rather than inventing or altering a
+presentation artifact.
 
 ## Delivery and collaboration
 
 - **Public deployment:** Missing. There is no configured cloud deployment or
   public URL. Deployment also depends on a prepared data volume and verified
   attribution. Publishing to a provider would require a selected host and
-  credentials that are not available in this workspace.
+  credentials that are not available in this workspace. Attribution coverage for existing generated records also needs a corpus refresh before redistribution.
 - **Git history:** The repository contains 163 commits and four recorded author
   identities, exceeding the numeric 20-commit minimum. The group roster is not
   present, so the history cannot be checked against every enrolled member or
@@ -92,9 +106,16 @@ needed before claiming general performance compliance.
 
 ## Verification
 
-The backend suite reported **985 passed, 7 skipped** (78.89 seconds; one
-third-party deprecation warning). Frontend typecheck, lint, production build,
-and API adapter tests passed; the API adapter suite reported **14 passed**.
+The backend suite previously reported **985 passed, 7 skipped** (78.89 seconds;
+one third-party deprecation warning). The focused backend run for this audit
+passed **134 tests**, including API route contracts, profile URL preprocessing,
+and the service-level incremental LSA regression. Earlier, the system Python
+could not collect the submission API module because FastAPI was missing; this
+run used `backend/.venv`. Incremental LSA submission is still tested at service
+level, not through the HTTP route. Frontend typecheck, lint, production build,
+and API adapter tests passed; the current API adapter suite has **15 tests**.
 The live `/api/search` endpoint returned HTTP 200 for keyword, semantic, and
 hybrid requests; `/api/autocomplete` returned HTTP 200. All returned valid
-results consecutively and in an eight-request concurrent batch.
+results consecutively and in an eight-request concurrent batch. The user has
+since manually verified browser acceptance and accessibility behavior; this is
+manual evidence, not an automated browser test report.
