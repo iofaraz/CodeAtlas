@@ -68,6 +68,21 @@ def test_pipeline_preserves_direct_author_profile_from_numeric_owner_id(tmp_path
     assert rows[1]["author_profile_url"] is None
 
 
+def test_pipeline_builds_direct_source_url_when_dump_omits_link(tmp_path):
+    xml = tmp_path / "Posts.xml"
+    xml.write_text(
+        '<posts><row Id="451" PostTypeId="1" Title="Question" Body="Body"/>'
+        '</posts>',
+        encoding="utf-8",
+    )
+    output = tmp_path / "documents.jsonl"
+
+    run_pipeline(xml, output, tmp_path / "report.json")
+
+    row = json.loads(output.read_text(encoding="utf-8").strip())
+    assert row["source_url"] == "https://cs.stackexchange.com/questions/451"
+
+
 def test_pipeline_tracks_empty_fields_duplicates_and_post_types(tmp_path):
     xml = tmp_path / "Posts.xml"
     xml.write_text(

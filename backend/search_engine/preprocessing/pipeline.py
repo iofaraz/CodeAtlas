@@ -92,7 +92,12 @@ def _process_cleaned_row(
         view_count=parse_optional_int(row.get("ViewCount")) or 0,
         creation_date=row.get("CreationDate"),
         accepted_answer_id=parse_optional_int(row.get("AcceptedAnswerId")),
-        source_url=row.get("Link") or None,
+        # Stack Exchange's dump may omit the optional Link attribute. A
+        # positive Posts.Id is the canonical question identifier, so use it
+        # to retain a direct source link when that field is absent.
+        source_url=(
+            row.get("Link") or f"https://cs.stackexchange.com/questions/{doc_id}"
+        ),
         author_display_name=owner_name or None,
         author_profile_url=(
             f"https://cs.stackexchange.com/users/{owner_id}"
