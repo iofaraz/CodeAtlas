@@ -109,6 +109,59 @@ def resolve_data_root(data_root: str | os.PathLike[str] | None = None) -> Path:
     return value.resolve()
 
 
+def _active_base_generation(data_root: Path, database_path: Path) -> tuple[str, Path]:
+    """Resolve the base directory through the SQLite active content pointer."""
+    if not database_path.is_file():
+        return "base", data_root
+    try:
+        connection = sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True)
+        try:
+            tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            if not {"active_generation", "generations"} <= tables:
+                return "base", data_root
+            row = connection.execute(
+                "SELECT generation_id FROM active_generation WHERE singleton=1"
+            ).fetchone()
+            if row is None:
+                return "base", data_root
+            current = str(row[0])
+            seen: set[str] = set()
+            while current not in seen:
+                seen.add(current)
+                generation = connection.execute(
+                    "SELECT parent_generation_id,status,artifact_path FROM generations "
+                    "WHERE generation_id=?", (current,)
+                ).fetchone()
+                if generation is None:
+                    return "base", data_root
+                parent, status, artifact_path = generation
+                if status == "base" or parent is None:
+                    if not artifact_path or artifact_path == ".":
+                        return current, data_root
+                    base_root = (data_root / artifact_path).resolve()
+                    if data_root not in base_root.parents:
+                        raise BaseIdentityMismatchError(
+                            "active corpus generation path escapes the configured data root"
+                        )
+                    if not base_root.is_dir():
+                        raise BaseIdentityMismatchError(
+                            "active corpus generation directory is missing"
+                        )
+                    return current, base_root
+                current = str(parent)
+        finally:
+            connection.close()
+    except sqlite3.DatabaseError as error:
+        raise StateDatabaseCorruptError(
+            f"cannot resolve active corpus generation: {error}"
+        ) from error
+    raise StateDatabaseCorruptError("active generation parent chain contains a cycle")
+
+
 def content_fingerprint(submission: PreparedSubmission) -> str:
     """Versioned exact-content fingerprint; metadata is intentionally excluded."""
     if not isinstance(submission, PreparedSubmission):
@@ -188,7 +241,14 @@ class DynamicStateStore:
         self.data_root = resolve_data_root(data_root)
         self.state_directory = self.data_root / STATE_RELATIVE_PATH.parent
         self.database_path = self.data_root / STATE_RELATIVE_PATH
-        self.marker_path = self.data_root / INITIALIZED_MARKER
+        self.base_generation_id, self.base_root = _active_base_generation(
+            self.data_root, self.database_path
+        )
+        marker_name = (
+            INITIALIZED_MARKER if self.base_generation_id == "base"
+            else f".dynamic-content.{self.base_generation_id}.initialized"
+        )
+        self.marker_path = self.data_root / marker_name
         self.busy_timeout_ms = busy_timeout_ms
 
         # A new allocator performs full corpus/Lexicon cross-validation. Once
@@ -198,10 +258,10 @@ class DynamicStateStore:
         # or process restart while still detecting changed source artifacts.
         if self.database_path.is_file() and self.marker_path.is_file():
             snapshot = _load_existing_base_snapshot(
-                self.data_root, self.database_path
+                self.base_root, self.database_path, identity_root=self.data_root
             )
         else:
-            snapshot = _load_base_snapshot(self.data_root)
+            snapshot = _load_base_snapshot(self.base_root, identity_root=self.data_root)
         self._base_snapshot = snapshot
         self._base_identity = snapshot.base_identity
         self._initialize(snapshot)
@@ -439,8 +499,8 @@ class DynamicStateStore:
             "INSERT INTO state_meta(key, value) VALUES(?, ?)", metadata.items()
         )
         connection.execute(
-            "INSERT INTO generations(generation_id,parent_generation_id,status,created_at) "
-            "VALUES('base',NULL,'base',?)",
+            "INSERT INTO generations(generation_id,parent_generation_id,status,artifact_path,created_at) "
+            "VALUES('base',NULL,'base','.',?)",
             (now,),
         )
         connection.execute(
@@ -545,8 +605,8 @@ class DynamicStateStore:
                 + ", ".join(mismatches)
             )
         connection.execute(
-            "INSERT OR IGNORE INTO generations(generation_id,parent_generation_id,status,created_at) "
-            "VALUES('base',NULL,'base',?)", (_utc_now(),)
+            "INSERT OR IGNORE INTO generations(generation_id,parent_generation_id,status,artifact_path,created_at) "
+            "VALUES('base',NULL,'base','.',?)", (_utc_now(),)
         )
         connection.execute(
             "INSERT OR IGNORE INTO active_generation(singleton,generation_id,updated_at) "
@@ -1201,7 +1261,10 @@ def _operation_claim(
     )
 
 
-def _load_base_snapshot(data_root: Path) -> _BaseSnapshot:
+def _load_base_snapshot(
+    data_root: Path, *, identity_root: Path | None = None
+) -> _BaseSnapshot:
+    identity_root = (identity_root or data_root).resolve()
     documents_path = data_root / "data" / "processed" / "documents.jsonl"
     lexicon_path = data_root / "indexes" / "lexicon" / "lexicon.jsonl"
     if not documents_path.is_file():
@@ -1345,7 +1408,7 @@ def _load_base_snapshot(data_root: Path) -> _BaseSnapshot:
     except OSError as error:
         raise DynamicStateError(f"cannot read base Lexicon: {error}") from error
 
-    root_identity = os.path.normcase(str(data_root.resolve()))
+    root_identity = os.path.normcase(str(identity_root))
     corpus_sha256 = corpus_digest.hexdigest()
     lexicon_sha256 = lexicon_digest.hexdigest()
     identity_data = {
@@ -1371,8 +1434,14 @@ def _load_base_snapshot(data_root: Path) -> _BaseSnapshot:
     )
 
 
-def _load_existing_base_snapshot(data_root: Path, database_path: Path) -> _BaseSnapshot:
+def _load_existing_base_snapshot(
+    data_root: Path,
+    database_path: Path,
+    *,
+    identity_root: Path | None = None,
+) -> _BaseSnapshot:
     """Verify an existing base by content digest without repeating token checks."""
+    identity_root = (identity_root or data_root).resolve()
     documents_path = data_root / "data" / "processed" / "documents.jsonl"
     lexicon_path = data_root / "indexes" / "lexicon" / "lexicon.jsonl"
     try:
@@ -1443,7 +1512,7 @@ def _load_existing_base_snapshot(data_root: Path, database_path: Path) -> _BaseS
         ) from error
 
     document_count = len(document_offsets)
-    root_identity = os.path.normcase(str(data_root.resolve()))
+    root_identity = os.path.normcase(str(identity_root))
     corpus_sha256 = corpus_digest.hexdigest()
     lexicon_sha256 = lexicon_digest.hexdigest()
     try:

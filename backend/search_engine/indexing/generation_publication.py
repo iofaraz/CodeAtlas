@@ -230,6 +230,9 @@ class GenerationPublisher:
         self.snapshot_cache_size = snapshot_cache_size
         self._snapshot_cache: OrderedDict[str, DeltaGenerationSnapshot] = OrderedDict()
         self._snapshot_cache_lock = threading.RLock()
+        self._base_snapshots: dict[str, object] = {
+            store.base_generation_id: store._base_snapshot
+        }
         self.generations_directory = (
             store.data_root / "indexes" / "dynamic" / "generations"
         )
@@ -258,6 +261,38 @@ class GenerationPublisher:
             return str(row["generation_id"])
         finally:
             connection.close()
+
+    def publish_full_generation(
+        self,
+        candidate_directory: str | os.PathLike[str],
+        *,
+        expected_active_generation_id: str,
+        after_promotion: Callable[[Path], None] | None = None,
+    ) -> DeltaGenerationSnapshot:
+        """Validate and atomically activate a complete immutable corpus generation."""
+        from .full_generation import FullCorpusPublisher
+
+        return FullCorpusPublisher(self).publish(
+            candidate_directory,
+            expected_active_generation_id=expected_active_generation_id,
+            after_promotion=after_promotion,
+        )
+
+    def rollback_full_generation(
+        self, generation_id: str, *, expected_active_generation_id: str
+    ) -> DeltaGenerationSnapshot:
+        """Restore the exact generation recorded before a full-corpus switch."""
+        from .full_generation import FullCorpusPublisher
+
+        return FullCorpusPublisher(self).rollback(
+            generation_id, expected_active_generation_id=expected_active_generation_id
+        )
+
+    def recover_full_generations(self) -> dict[str, tuple[str, ...]]:
+        """Inspect full-generation packages after restart without implicit activation."""
+        from .full_generation import FullCorpusPublisher
+
+        return FullCorpusPublisher(self).recover()
 
     def capture_reader(self, *, lease_seconds: float = 120.0) -> GenerationReadLease:
         if lease_seconds <= 0:
@@ -703,8 +738,6 @@ class GenerationPublisher:
         """Promote validated artifacts and atomically commit visibility/state."""
         if not isinstance(staged, DeltaGenerationSnapshot) or staged.generation_directory is None:
             raise TypeError("staged must be a loaded DeltaGenerationSnapshot")
-        if staged.base_root != self.store.data_root:
-            raise PublicationError("staged generation belongs to a different data root")
         if staged.parent_generation is None or staged.parent_generation.generation_id != expected_parent_generation_id:
             raise PublicationError("staged generation parent does not match expected parent")
         source = staged.generation_directory.resolve()
@@ -713,7 +746,7 @@ class GenerationPublisher:
         # Re-read to verify its manifest and all artifact checksums before the
         # directory receives a permanent name.
         DeltaGenerationSnapshot.load(
-            self.store.data_root, source, generation_id=staged.generation_id,
+            staged.base_root, source, generation_id=staged.generation_id,
             parent_generation=staged.parent_generation,
         )
         _flush_tree_directories(source)
@@ -780,7 +813,7 @@ class GenerationPublisher:
                 self.store._rollback_close(connection)
             raise
         final_snapshot = DeltaGenerationSnapshot.load(
-            self.store.data_root, final, generation_id=staged.generation_id,
+            staged.base_root, final, generation_id=staged.generation_id,
             parent_generation=staged.parent_generation,
         )
         connection = self.store._transaction()
@@ -1038,7 +1071,7 @@ class GenerationPublisher:
                 )
             try:
                 DeltaGenerationSnapshot.load(
-                    self.store.data_root, source, generation_id=generation_id,
+                    parent_generation.base_root, source, generation_id=generation_id,
                     parent_generation=parent_generation,
                 )
             except FileNotFoundError as error:
@@ -1077,7 +1110,7 @@ class GenerationPublisher:
             if _manifest_digest(final) != row["manifest_sha256"]:
                 raise ValueError("recovered generation manifest checksum mismatch")
             snapshot = DeltaGenerationSnapshot.load(
-                self.store.data_root, final, generation_id=generation_id,
+                parent_generation.base_root, final, generation_id=generation_id,
                 parent_generation=parent_generation,
             )
         except FileNotFoundError as error:
@@ -1144,7 +1177,9 @@ class GenerationPublisher:
             chain = []
             current = generation_id
             seen = set()
-            while current != "base":
+            base_generation_id = None
+            base_relative = "."
+            while True:
                 if current in seen:
                     raise PublicationError("generation parent cycle detected")
                 seen.add(current)
@@ -1152,18 +1187,45 @@ class GenerationPublisher:
                     "SELECT parent_generation_id,status,artifact_path,manifest_sha256 FROM generations WHERE generation_id=?",
                     (current,),
                 ).fetchone()
+                # Databases created before full-corpus publication may not
+                # have a row for their legacy base generation.
+                if row is None and current == "base":
+                    base_generation_id = "base"
+                    break
                 if row is None or row["status"] not in ("published", "retired"):
-                    raise PublicationError(f"active generation metadata missing or invalid: {current}")
+                    if row is None or row["status"] != "base":
+                        raise PublicationError(f"active generation metadata missing or invalid: {current}")
+                if row["status"] == "base" or row["parent_generation_id"] is None:
+                    base_generation_id = current
+                    base_relative = row["artifact_path"] or "."
+                    break
                 chain.append((current, row["parent_generation_id"], row["artifact_path"], row["manifest_sha256"]))
                 current = row["parent_generation_id"]
-                if not current:
-                    raise PublicationError("generation chain has no base parent")
         finally:
             connection.close()
+        if base_generation_id is None:
+            raise PublicationError("generation chain has no base generation")
+        base_root = (
+            self.store.data_root
+            if base_relative == "."
+            else (self.store.data_root / base_relative).resolve()
+        )
+        if base_root != self.store.data_root and self.store.data_root not in base_root.parents:
+            raise PublicationError("base generation path escapes data root")
+        if not base_root.is_dir():
+            raise PublicationError("base generation directory is missing")
+        base_snapshot = self._base_snapshots.get(base_generation_id)
+        if base_snapshot is None:
+            from ..dynamic_state import _load_base_snapshot
+
+            base_snapshot = _load_base_snapshot(
+                base_root, identity_root=self.store.data_root
+            )
+            self._base_snapshots[base_generation_id] = base_snapshot
         snapshot = DeltaGenerationSnapshot.from_base(
-            self.store.data_root,
-            generation_id="base",
-            base_snapshot=self.store._base_snapshot,
+            base_root,
+            generation_id=base_generation_id,
+            base_snapshot=base_snapshot,
         )
         for generation_id, parent_id, relative, digest in reversed(chain):
             if snapshot.generation_id != parent_id:
@@ -1174,7 +1236,7 @@ class GenerationPublisher:
             if _manifest_digest(directory) != digest:
                 raise PublicationError("generation manifest checksum does not match SQLite metadata")
             snapshot = DeltaGenerationSnapshot.load(
-                self.store.data_root, directory, generation_id=generation_id,
+                snapshot.base_root, directory, generation_id=generation_id,
                 parent_generation=snapshot,
             )
         return snapshot
@@ -1206,7 +1268,7 @@ class GenerationPublisher:
                 if _manifest_digest(directory) != row["manifest_sha256"]:
                     raise PublicationError("manifest checksum mismatch")
                 DeltaGenerationSnapshot.load(
-                    self.store.data_root, directory,
+                    parent.base_root, directory,
                     generation_id=row["generation_id"], parent_generation=parent,
                 )
                 validated.append(row["generation_id"])
@@ -1221,13 +1283,24 @@ class GenerationPublisher:
         try:
             connection.execute("DELETE FROM generation_reader_leases WHERE expires_at<=?", (cutoff,))
             active = connection.execute("SELECT generation_id FROM active_generation WHERE singleton=1").fetchone()[0]
+            history_exists = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='corpus_generation_history'"
+            ).fetchone() is not None
+            rollback_protected = set()
+            if history_exists:
+                rollback_protected = {
+                    row[0] for row in connection.execute(
+                        "SELECT previous_generation_id FROM corpus_generation_history "
+                        "WHERE rolled_back_at IS NULL"
+                    )
+                }
             rows = connection.execute(
                 "SELECT generation_id,artifact_path,staging_path,published_at,retired_at "
                 "FROM generations WHERE status='retired'"
             ).fetchall()
             candidates = []
             for row in rows:
-                if row["generation_id"] == active:
+                if row["generation_id"] == active or row["generation_id"] in rollback_protected:
                     continue
                 child = connection.execute(
                     "SELECT 1 FROM generations WHERE parent_generation_id=? LIMIT 1",

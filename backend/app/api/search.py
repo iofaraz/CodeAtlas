@@ -55,7 +55,7 @@ def build_search_service() -> SearchService:
 
     publisher = get_generation_publisher(root)
     snapshot = publisher.load_active()
-    barrels_directory = root / "indexes" / "barrels"
+    barrels_directory = snapshot.base_root / "indexes" / "barrels"
     barrel_metadata = BarrelMetadata.load(
         barrels_directory / DEFAULT_METADATA_FILENAME
     )

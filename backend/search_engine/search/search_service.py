@@ -1,6 +1,7 @@
 """Keyword search orchestration for CodeAtlas."""
 
 from contextlib import contextmanager
+from threading import RLock
 
 from ..indexing.barrels import BarrelMetadata, BarrelStorage
 from ..indexing.delta_lexicon import LexiconReader
@@ -47,6 +48,16 @@ class SearchService:
         self.document_store = document_store
         self.total_documents = total_documents
         self.generation_publisher = generation_publisher
+        self._base_resource_lock = RLock()
+        output_directory = getattr(self.barrel_storage, "output_directory", None)
+        initial_root = (
+            output_directory.resolve().parents[1]
+            if output_directory is not None
+            else self.document_store._path.resolve().parents[2]
+        )
+        self._base_resources = {
+            initial_root: (self.barrel_storage, self.barrel_metadata)
+        }
 
     def search(self, query: str, limit: int = 10) -> list[SearchResult]:
         """Run a keyword query and return ranked, hydrated search results."""
@@ -111,8 +122,9 @@ class SearchService:
                 query_terms, self.barrel_storage, self.barrel_metadata
             )
         else:
+            storage, metadata = self._resources_for_base(snapshot.base_root)
             candidates = self.candidate_retriever.retrieve(
-                query_terms, self.barrel_storage, self.barrel_metadata,
+                query_terms, storage, metadata,
                 snapshot=snapshot,
             )
         if not candidates:
@@ -143,3 +155,17 @@ class SearchService:
             self.result_hydrator.hydrate(page, document_store),
             total=len(candidates),
         )
+
+    def _resources_for_base(self, base_root):
+        root = base_root.resolve()
+        with self._base_resource_lock:
+            cached = self._base_resources.get(root)
+            if cached is not None:
+                return cached
+            from ..indexing.barrels import DEFAULT_METADATA_FILENAME
+
+            directory = root / "indexes" / "barrels"
+            metadata = BarrelMetadata.load(directory / DEFAULT_METADATA_FILENAME)
+            resources = (BarrelStorage(directory), metadata)
+            self._base_resources[root] = resources
+            return resources

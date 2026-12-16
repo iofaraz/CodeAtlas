@@ -41,7 +41,25 @@ pointer in SQLite. The base Lexicon and base index files are not rewritten.
 Reader snapshots combine base and published delta data. See the Phase 8
 contract for ID/term allocation, idempotency, recovery, and persistence rules.
 
-Posting compression and positional search are not implemented. Concurrent
-full rebuild publication is not claimed. Thirty full-corpus insertions have
-been measured; the separate 1,000-insertion p99 target and large-corpus memory
-targets remain unverified.
+Full corpus publication is supported by `FullCorpusPublisher`. It validates a
+candidate manifest and checksums, then validates corpus, keyword indexes,
+barrels, semantic vectors/model references, and autocomplete vocabulary. The
+candidate is copied into an immutable directory under
+`indexes/corpus-generations/<generation-id>` before activation. One SQLite
+transaction switches the active content generation, semantic artifact
+reference, and allocator bindings, so readers observe one coherent generation.
+Reader leases pin the selected immutable base and submission deltas until each
+request finishes. Restart resolves the same active pointer; promoted packages
+without a committed pointer remain inactive for explicit recovery or retry.
+
+Use `python scripts/publish_full_generation.py --root <CODEATLAS_ROOT>
+--candidate <CANDIDATE>` to validate without activation. Publication requires
+`--publish --expected-active <generation-id>`. `--recover` inspects promoted
+packages without activating them. `--rollback <generation-id>` restores the
+previously recorded corpus only while that full generation is still active;
+the prior immutable generation is retained. Do not manually replace corpus or
+index files in the stable root after migrating to immutable generations.
+
+Posting compression and positional search are not implemented. Thirty
+full-corpus insertions have been measured; the separate 1,000-insertion p99
+target and large-corpus memory targets remain unverified.
