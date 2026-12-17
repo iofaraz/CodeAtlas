@@ -1,0 +1,111 @@
+{
+  "format_version": 1,
+  "generation_id": "corpus-subset-1000",
+  "runtime_content_generation_id": "corpus-subset-1000",
+  "corpus_sha256": "a5e0adf5adc48283cf9f29d9083867fe26b16b488f41eba90cd784fa59020e23",
+  "document_count": 1000,
+  "indexes": {
+    "lexicon_terms": 8922,
+    "forward_documents": 1000,
+    "barrel_count": 9,
+    "barrel_terms": 8922,
+    "semantic_vectors": 1000,
+    "semantic_model": "codeatlas/lsa-tfidf-svd",
+    "semantic_model_version": "a304a0c4a63e1385",
+    "semantic_dimension": 200,
+    "autocomplete_terms": 8922
+  },
+  "artifacts": [
+    {
+      "path": "data/processed/documents.jsonl",
+      "size_bytes": 3633094,
+      "sha256": "a5e0adf5adc48283cf9f29d9083867fe26b16b488f41eba90cd784fa59020e23"
+    },
+    {
+      "path": "indexes/autocomplete/trie.jsonl",
+      "size_bytes": 137336,
+      "sha256": "7ec1b49ef7c5b918a4ba0913ec44a7becf2df93086d0aa3f7bc7c0721f14ae27"
+    },
+    {
+      "path": "indexes/barrels/barrel_00000.jsonl",
+      "size_bytes": 589943,
+      "sha256": "72ececb09c509365851b8f119ec5a704133463aad0b1a55f6069280b43251624"
+    },
+    {
+      "path": "indexes/barrels/barrel_00001.jsonl",
+      "size_bytes": 461345,
+      "sha256": "b72212549f292af3b72b1661d67ad3678301d8f841c84fb2bf6bc58afdc2dc05"
+    },
+    {
+      "path": "indexes/barrels/barrel_00002.jsonl",
+      "size_bytes": 373576,
+      "sha256": "f7d3a14604d00da4038bbc29e6bc9fa2358131aca85ee251a144a89b84597f53"
+    },
+    {
+      "path": "indexes/barrels/barrel_00003.jsonl",
+      "size_bytes": 609461,
+      "sha256": "77b38046492b0c89bbb1bb137013eb4d5ecd253e4eca179de84afc3162e55ed6"
+    },
+    {
+      "path": "indexes/barrels/barrel_00004.jsonl",
+      "size_bytes": 559983,
+      "sha256": "aa74e260f3ac25657e191d436f9a03181eb71025cde1ec6330d51f07ceb03d04"
+    },
+    {
+      "path": "indexes/barrels/barrel_00005.jsonl",
+      "size_bytes": 559760,
+      "sha256": "61ba603e0d2654e94fa0ae1a90e51fb3d7b9ef70d5688a7d0d273af32893a389"
+    },
+    {
+      "path": "indexes/barrels/barrel_00006.jsonl",
+      "size_bytes": 369845,
+      "sha256": "0ddc25fecf6c11a68b51ec2130d48333a01133a912c46b206d0f868b67ed7796"
+    },
+    {
+      "path": "indexes/barrels/barrel_00007.jsonl",
+      "size_bytes": 493116,
+      "sha256": "3cffbb7e7f9d527386a898d0baa7a5d133c23c7b13ec3ffe0617bf52809606cd"
+    },
+    {
+      "path": "indexes/barrels/barrel_00008.jsonl",
+      "size_bytes": 806924,
+      "sha256": "c7da8dee1a723162cd5a718df8fe3da494d3f2658e540352a98b1cfe3c9cad1e"
+    },
+    {
+      "path": "indexes/barrels/barrel_metadata.json",
+      "size_bytes": 1593,
+      "sha256": "9c4f781e74ec805c7d73fef98df019c40d7f39331e35a2f52b86bedcf0136e88"
+    },
+    {
+      "path": "indexes/forward/forward_index.jsonl",
+      "size_bytes": 4616310,
+      "sha256": "3e114df5a4528952092b406ebf64aa0fa0b297ac5fbe1ca51bf31e3bdb8f5342"
+    },
+    {
+      "path": "indexes/inverted/inverted_index.jsonl",
+      "size_bytes": 4823953,
+      "sha256": "80a5157c60712da333a49cb030aecadff62791e9cfd233e3df1153491802176c"
+    },
+    {
+      "path": "indexes/lexicon/lexicon.jsonl",
+      "size_bytes": 412728,
+      "sha256": "9dce379945467a01d5b1b7c6dc8f0bad5512382458e6891873971a5d22d54176"
+    },
+    {
+      "path": "indexes/semantic/document_embeddings.jsonl",
+      "size_bytes": 4429522,
+      "sha256": "61d5a47d5b649b5789a80c4a934aa39cb6150ca7262d746032628a0e81e42949"
+    },
+    {
+      "path": "indexes/semantic/embedding_metadata.json",
+      "size_bytes": 348,
+      "sha256": "e578fcaa0e0c51e2862bae23c0647ff264fd9ed5663ce6f65e6e0cce1936a6e4"
+    },
+    {
+      "path": "indexes/semantic/lsa_model.npz",
+      "size_bytes": 3690922,
+      "sha256": "58bf8751b3630933c055e48466b77802b4a90987ebb769cc413c1f75d836505f"
+    }
+  ],
+  "source_manifest_sha256": "28dfa8897224bb4ecf98d06cb01d08bc876cb9cad3e38ebf5a29d5c1100993df"
+}
