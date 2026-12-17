@@ -1,0 +1,5 @@
+# Immutable generation manifests and JSONL artifacts are checksummed as bytes.
+# Keep their line endings stable across Windows and Unix checkouts.
+indexes/corpus-generations/**/*.json text eol=lf
+indexes/corpus-generations/**/*.jsonl text eol=lf
+indexes/corpus-generations/**/*.npz binary
